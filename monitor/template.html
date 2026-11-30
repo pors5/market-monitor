@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>마켓 모니터</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#f9f9f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)">
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <style>
 :root{
@@ -131,7 +136,11 @@ const toneColor = t => css('--' + (t || 'na'));
 const toneIcon = {ok:'●', warn:'▲', hot:'◆', na:'○'};
 
 // ---------- 머리말·알림
-document.getElementById('stamp').textContent = `갱신 ${D.updated} · 가격 기준일 ${D.asof}`;
+function stamp(){
+  document.getElementById('stamp').textContent = `갱신 ${D.updated} · 가격 기준일 ${D.asof}` + (navigator.onLine ? '' : ' · 오프라인: 마지막 저장본');
+}
+stamp(); addEventListener('online', stamp); addEventListener('offline', stamp);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (D.messages.length) document.getElementById('msgs').innerHTML =
   '<section><h2>이번 갱신 알림</h2>' + D.messages.map(m => `<div class="msgs">${esc(m)}</div>`).join('') + '</section>';
 function esc(s){return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}

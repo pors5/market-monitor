@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 TEMPLATE = Path(__file__).with_name("template.html")
+STATIC = Path(__file__).with_name("static")
 KST = timezone(timedelta(hours=9))
 
 # 참고 팔레트(dataviz 기본값) 앞 6칸. 상품 순서에 고정으로 붙인다.
@@ -179,4 +181,7 @@ def build(ctx, cards, rule_results, rules_cfg, ind_cfg, messages, out_path: Path
     html = TEMPLATE.read_text(encoding="utf-8").replace("/*__DATA__*/null", js)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html, encoding="utf-8")
+    # PWA 파일(설치 정보·오프라인·아이콘)을 페이지 옆에 복사
+    for f in STATIC.iterdir():
+        shutil.copyfile(f, out_path.parent / f.name)
     return out_path
