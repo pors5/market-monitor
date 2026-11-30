@@ -56,16 +56,23 @@ jobs:
 
       - name: gh-pages 에 올리기
         run: |
+          set -e
           cd site
-          git config user.name "github-actions"
-          git config user.email "github-actions@users.noreply.github.com"
           if [ ! -d .git ] && [ ! -f .git ]; then
+            # 처음: site 안에 gh-pages 전용 저장소를 새로 만든다
             git init -q -b gh-pages
             git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           else
-            git checkout -B gh-pages
+            git checkout -q -B gh-pages
           fi
+          # 저장소를 만든 뒤에 설정해야 이 저장소에 들어간다
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
           touch .nojekyll
           git add -A
-          git commit -q -m "update $(date -u +%F_%H%M)" || exit 0
+          if git diff --cached --quiet; then
+            echo "바뀐 내용 없음"; exit 0
+          fi
+          git commit -q -m "update $(date -u +%F_%H%M)"
           git push -q origin HEAD:gh-pages --force
+          echo "gh-pages 에 올림"
