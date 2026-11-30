@@ -1,0 +1,49 @@
+"""한 번 실행: 데이터 받기 → 지표·규칙 계산 → 알림 → 결과 페이지.
+
+python -m monitor.run --site site            # site/index.html, site/state.json 생성
+python -m monitor.run --site site --no-alert # 텔레그램 보내지 않음
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+
+import yaml
+
+from . import alerts, data, indicators, report, rules
+
+
+def load_yaml(name: str) -> dict:
+    return yaml.safe_load(Path("config", name).read_text(encoding="utf-8"))
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--site", default="site", help="결과 페이지 폴더 (state.json 도 여기)")
+    ap.add_argument("--no-alert", action="store_true")
+    ap.add_argument("--max-age", type=float, default=3, help="캐시를 그대로 쓸 최대 시간(시간)")
+    a = ap.parse_args(argv)
+
+    uni, ind_cfg, rules_cfg = load_yaml("universe.yaml"), load_yaml("indicators.yaml"), load_yaml("rules.yaml")
+    ctx = data.load_all(uni, max_age_h=a.max_age)
+    ctx.rules = rules_cfg
+
+    cards = indicators.compute_all(ctx, ind_cfg["cards"])
+    results = rules.evaluate(ctx, rules_cfg)
+
+    site = Path(a.site)
+    prev = alerts.load_state(site / "state.json")
+    state = alerts.build_state(ctx, results, rules_cfg["macro_alerts"])
+    msgs = alerts.diff(prev, state, ctx, results, rules_cfg)
+
+    report.build(ctx, cards, results, rules_cfg, ind_cfg, msgs, site / "index.html")
+    (site / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"페이지: {site / 'index.html'} · 알림 {len(msgs)}건")
+    if msgs and not a.no_alert:
+        alerts.send_telegram(msgs, os.environ.get("PAGE_URL"))
+
+
+if __name__ == "__main__":
+    main()

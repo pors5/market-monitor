@@ -1,0 +1,110 @@
+"""나만의 보조지표 (config/indicators.yaml 의 cards).
+
+각 함수는 (ctx, cfg) 를 받아 카드 하나(dict)를 돌려준다.
+카드: title, value(큰 글씨), status(짧은 판정), tone(ok|warn|hot|na), detail(작은 글씨), spark(최근 값 목록)
+새 type 을 만들려면 함수를 추가하고 TYPES 에 등록한다.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from . import rules as rules_mod
+
+
+def card(title, value, status="", tone="ok", detail="", spark=None):
+    sp = [] if spark is None else [round(float(x), 4) for x in pd.Series(spark).dropna().values]
+    return {"title": title, "value": value, "status": status, "tone": tone, "detail": detail, "spark": sp}
+
+
+def cpi_regime(ctx, cfg):
+    """최근 3개월 연율과 12개월 상승률 비교. keys: series"""
+    s = ctx.level(cfg.get("series", "CPIAUCSL"))
+    yoy = (s / s.shift(12) - 1) * 100
+    ann3 = ((s / s.shift(3)) ** 4 - 1) * 100
+    accel = ann3.iloc[-1] > yoy.iloc[-1]
+    return card(cfg["title"], f"{ann3.iloc[-1]:.1f}%", "가속" if accel else "둔화", "warn" if accel else "ok",
+                f"3개월 연율 vs 12개월 {yoy.iloc[-1]:.1f}% · {s.index[-1]:%Y-%m} 기준", (ann3 - yoy).iloc[-36:])
+
+
+def drawdown_stage(ctx, cfg):
+    """고점 대비 하락률과 규칙 단계. keys: tickers, (rules 는 ctx.rules 에서)"""
+    parts, worst, spark = [], 0.0, None
+    for t in cfg["tickers"]:
+        st = rules_mod.episode_status(ctx.level(t), ctx.rules["tiers"])
+        stage = len(st["hits"])
+        parts.append(f"{t} {st['dd'] * 100:.1f}% (단계 {stage}, 과거 {st['pct_days_deeper'] * 100:.0f}%의 날만 더 깊음)")
+        worst = min(worst, st["dd"])
+        if spark is None:
+            p = ctx.level(t)
+            spark = (p / p.cummax() - 1).iloc[-250:] * 100
+    first = ctx.rules["tiers"][0]["drawdown"]
+    tone = "ok" if worst > -first / 2 else ("warn" if worst > -first else "hot")
+    return card(cfg["title"], f"{worst * 100:.1f}%", "투입 단계" if worst <= -first else "관망", tone,
+                " · ".join(parts), spark)
+
+
+def rolling_corr(ctx, cfg):
+    """두 계열의 이동 상관계수. keys: a, b, window, warn_above, note"""
+    a, b, w = cfg["a"], cfg["b"], cfg.get("window", 60)
+    df = pd.concat([ctx.change(a), ctx.change(b)], axis=1, join="inner").dropna()
+    rc = df.iloc[:, 0].rolling(w).corr(df.iloc[:, 1]).dropna()
+    v = rc.iloc[-1]
+    warn = v > cfg.get("warn_above", 0.0)
+    pct = (rc <= v).mean() * 100
+    return card(cfg["title"], f"{v:+.2f}", "방어 약함" if warn else "방어 중", "warn" if warn else "ok",
+                f"{cfg.get('note', '')} · 과거 대비 하위 {pct:.0f}%", rc.iloc[-250:])
+
+
+def leverage_efficiency(ctx, cfg):
+    """2배 ETF 실제 수익 - 기초지수 수익×2 (%p). keys: pairs, window"""
+    w = cfg.get("window", 252)
+    parts, gaps, spark = [], [], None
+    for lev, base in cfg["pairs"]:
+        df = pd.concat([ctx.level(lev), ctx.level(base)], axis=1, join="inner").dropna()
+        r = df.iloc[-1] / df.iloc[-w - 1] - 1
+        gap = (r.iloc[0] - 2 * r.iloc[1]) * 100
+        gaps.append(gap)
+        parts.append(f"{lev} {r.iloc[0] * 100:+.1f}% vs {base}×2 {2 * r.iloc[1] * 100:+.1f}%")
+        if spark is None:
+            rl = df.pct_change(w)
+            spark = ((rl.iloc[:, 0] - 2 * rl.iloc[:, 1]) * 100).iloc[-250:]
+    g = min(gaps)
+    return card(cfg["title"], f"{g:+.1f}%p", "손실 큼" if g < -10 else ("손실" if g < 0 else "이득"),
+                "hot" if g < -10 else ("warn" if g < 0 else "ok"), " · ".join(parts), spark)
+
+
+def zscore_composite(ctx, cfg):
+    """여러 계열의 z점수 평균 (sign=-1 이면 뒤집음). 높을수록 공포. keys: components, window
+    없는 계열은 빼고 계산한다."""
+    w = cfg.get("window", 756)
+    zs, used, missing = [], [], []
+    for c in cfg["components"]:
+        try:
+            s = ctx.level(c["series"])
+        except KeyError:
+            missing.append(ctx.label(c["series"]))
+            continue
+        z = (s - s.rolling(w, min_periods=w // 3).mean()) / s.rolling(w, min_periods=w // 3).std()
+        zs.append(c.get("sign", 1) * z)
+        used.append(ctx.label(c["series"]))
+    if not zs:
+        return card(cfg["title"], "-", "데이터 없음", "na")
+    comp = pd.concat(zs, axis=1).ffill().mean(axis=1).dropna()
+    v = comp.iloc[-1]
+    status, tone = ("공포", "hot") if v > 1 else ("경계", "warn") if v > 0.5 else ("탐욕", "warn") if v < -1 else ("보통", "ok")
+    detail = "구성: " + ", ".join(used) + (f" (없음: {', '.join(missing)})" if missing else "")
+    return card(cfg["title"], f"{v:+.2f}", status, tone, detail, comp.iloc[-250:])
+
+
+TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite]}
+
+
+def compute_all(ctx, cards_cfg: list[dict]) -> list[dict]:
+    out = []
+    for c in cards_cfg:
+        try:
+            out.append(TYPES[c["type"]](ctx, c))
+        except Exception as e:  # 한 카드가 실패해도 페이지는 만든다
+            out.append(card(c.get("title", c["type"]), "-", "계산 실패", "na", str(e)))
+    return out

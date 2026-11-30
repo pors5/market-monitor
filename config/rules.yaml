@@ -1,0 +1,22 @@
+# 하락 단계 규칙 (docs/plan.md §4). 사용자가 정한 값이다. 임의로 바꾸지 않는다.
+
+# 고점 대비 하락은 달러 가격으로 잰다. 지수 -> 그 지수의 2배 ETF
+indexes:
+  SPY: SSO
+  QQQ: QLD
+
+# 대기자금 투입 비율 (점증형)
+tiers:
+  - {drawdown: 0.10, deploy: 15}
+  - {drawdown: 0.20, deploy: 25}
+  - {drawdown: 0.30, deploy: 30}
+  - {drawdown: 0.40, deploy: 30}
+
+# 2배 레버리지 상한 (주식 전체 대비 %)
+leverage_cap_pct: 30
+
+# 매도: 이전 고점 회복 또는 2배 포지션 수익이 이 값 이상, 먼저 오는 쪽
+exit_gain: 0.50
+
+# 알림을 보낼 거시지표 (새 발표가 올라오면)
+macro_alerts: [CPIAUCSL, PPIFIS, UNRATE]

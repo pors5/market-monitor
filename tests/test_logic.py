@@ -1,0 +1,108 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from monitor import alerts, indicators, rules
+from monitor.data import Ctx
+
+TIERS = [{"drawdown": 0.10, "deploy": 15}, {"drawdown": 0.20, "deploy": 25},
+         {"drawdown": 0.30, "deploy": 30}, {"drawdown": 0.40, "deploy": 30}]
+RULES = {"indexes": {"IDX": "LEV"}, "tiers": TIERS, "leverage_cap_pct": 30, "exit_gain": 0.5}
+
+
+def ser(vals, start="2020-01-01"):
+    return pd.Series(vals, index=pd.bdate_range(start, periods=len(vals)), dtype=float)
+
+
+def make_ctx(idx_vals, lev_vals=None, fred=None):
+    idx = ser(idx_vals)
+    if lev_vals is None:  # 일간 2배
+        r = idx.pct_change().fillna(0)
+        lev_vals = (1 + 2 * r).cumprod().values * 100
+    prices = pd.DataFrame({"IDX": idx, "LEV": ser(lev_vals)})
+    return Ctx(prices=prices, fred=fred or {}, rules=RULES, diff_series={"DGS10"})
+
+
+def test_episode_hits_and_deployed():
+    st = rules.episode_status(ser([100, 110, 100, 95, 85, 87]), TIERS)
+    assert st["peak"] == 110
+    assert st["peak_date"] == ser([0, 0]).index[1]
+    assert [h["drawdown"] for h in st["hits"]] == [0.10, 0.20]  # 85/110 = -22.7%
+    assert st["deployed"] == 40
+    assert st["next"]["drawdown"] == 0.30
+    assert st["next_price"] == pytest.approx(77.0)
+    assert st["prev_episode_min"] is None
+
+
+def test_new_high_reports_previous_episode_depth():
+    st = rules.episode_status(ser([100, 80, 90, 101]), TIERS)
+    assert st["hits"] == [] and st["dd"] == 0
+    assert st["prev_episode_min"] == pytest.approx(-0.2)
+
+
+def test_lot_returns_and_exit_gain():
+    ctx = make_ctx([100, 90, 70, 100 * 0.9 * 1.0], lev_vals=[100, 80, 40, 70])
+    res = rules.evaluate(ctx, RULES)[0]
+    # -10% 도달일 LEV=80 → 70 (-12.5%), -30% 도달일 LEV=40 → 70 (+75%)
+    rets = {l["drawdown"]: l["ret"] for l in res["lots"]}
+    assert rets[0.10] == pytest.approx(-0.125)
+    assert rets[0.30] == pytest.approx(0.75)
+    assert [l["drawdown"] for l in res["exit_gain_hit"]] == [0.20, 0.30]
+
+
+def test_alert_diff_first_run_silent_then_new_tier():
+    ctx = make_ctx([100, 95])
+    r1 = rules.evaluate(ctx, RULES)
+    s1 = alerts.build_state(ctx, r1, [])
+    assert alerts.diff(None, s1, ctx, r1, RULES) == []
+    ctx2 = make_ctx([100, 95, 88])
+    r2 = rules.evaluate(ctx2, RULES)
+    msgs = alerts.diff(s1, alerts.build_state(ctx2, r2, []), ctx2, r2, RULES)
+    assert len(msgs) == 1 and "−10%" in msgs[0]
+
+
+def test_alert_recovery_message():
+    ctx = make_ctx([100, 88])
+    r1 = rules.evaluate(ctx, RULES)
+    s1 = alerts.build_state(ctx, r1, [])
+    ctx2 = make_ctx([100, 88, 101])
+    r2 = rules.evaluate(ctx2, RULES)
+    msgs = alerts.diff(s1, alerts.build_state(ctx2, r2, []), ctx2, r2, RULES)
+    assert any("고점 회복" in m for m in msgs)
+
+
+def test_macro_alert_on_new_release():
+    cpi = pd.Series(np.linspace(100, 103, 15), index=pd.date_range("2025-01-01", periods=15, freq="MS"))
+    ctx = make_ctx([100, 101], fred={"CPIAUCSL": cpi.iloc[:-1]})
+    r = rules.evaluate(ctx, RULES)
+    s1 = alerts.build_state(ctx, r, ["CPIAUCSL"])
+    ctx.fred["CPIAUCSL"] = cpi
+    msgs = alerts.diff(s1, alerts.build_state(ctx, r, ["CPIAUCSL"]), ctx, r, RULES)
+    assert len(msgs) == 1 and "CPIAUCSL" in msgs[0]
+
+
+def test_cpi_regime_acceleration():
+    vals = [100 * 1.002 ** i for i in range(12)] + [100 * 1.002 ** 11 * 1.01 ** k for k in range(1, 4)]
+    cpi = pd.Series(vals, index=pd.date_range("2025-01-01", periods=15, freq="MS"))
+    c = indicators.cpi_regime(make_ctx([1, 1], fred={"CPIAUCSL": cpi}), {"title": "t", "series": "CPIAUCSL"})
+    assert c["status"] == "가속"
+
+
+def test_leverage_efficiency_zero_for_flat_trend():
+    # 매일 같은 수익률이면 일간 2배와 기초×2 차이는 복리 효과로 플러스
+    idx = [100 * 1.001 ** i for i in range(300)]
+    c = indicators.leverage_efficiency(make_ctx(idx), {"title": "t", "pairs": [["LEV", "IDX"]], "window": 252})
+    assert c["status"] == "이득"
+
+
+def test_zscore_composite_skips_missing():
+    ctx = make_ctx([1] * 10)
+    ctx.prices["VIX"] = ser(list(range(10)))
+    c = indicators.zscore_composite(ctx, {"title": "t", "window": 6,
+                                          "components": [{"series": "VIX"}, {"series": "NOPE", "sign": -1}]})
+    assert "없음: NOPE" in c["detail"] and c["value"] != "-"
+
+
+def test_compute_all_survives_bad_card():
+    out = indicators.compute_all(make_ctx([1, 2]), [{"type": "rolling_corr", "title": "x", "a": "IDX", "b": "MISSING"}])
+    assert out[0]["status"] == "계산 실패"

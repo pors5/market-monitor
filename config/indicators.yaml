@@ -1,0 +1,49 @@
+# 나만의 보조지표 정의. 새 지표는 여기 항목을 추가한다.
+# type 별로 쓰는 키는 monitor/indicators.py 의 같은 이름 함수 설명을 본다.
+
+cards:
+  - type: cpi_regime
+    title: 물가 국면
+    series: CPIAUCSL
+
+  - type: drawdown_stage
+    title: 하락 단계
+    tickers: [SPY, QQQ]
+
+  - type: rolling_corr
+    title: TLT 방어력 (SPY–TLT 60일 상관)
+    a: SPY
+    b: TLT
+    window: 60
+    # 상관이 이 값보다 크면 '방어 약함'
+    warn_above: 0.0
+    note: 플러스면 주식이 빠질 때 TLT가 같이 빠지는 국면
+
+  - type: leverage_efficiency
+    title: 레버리지 효율 (최근 1년)
+    pairs: [[QLD, QQQ], [SSO, SPY]]
+    window: 252
+
+  - type: zscore_composite
+    title: 공포 종합
+    window: 756   # 약 3년 기준 z점수
+    components:
+      - {series: VIX, sign: 1}
+      - {series: BAMLH0A0HYM2, sign: 1}
+      - {series: FEAR_GREED, sign: -1}
+
+# 비율 차트 (앞 / 뒤). 오르면 앞쪽이 강하다는 뜻
+ratios:
+  - [QQQ, SPY]
+  - [SCHD, SPY]
+  - [TLT, SPY]
+
+# 비율과 다른 계열을 겹쳐 보고 이동 상관계수를 아래에 그린다 (판정 없음)
+overlays:
+  - title: SCHD/SPY 비율과 10년 금리
+    ratio: [SCHD, SPY]
+    series: DGS10
+    corr_window: 120
+
+# 상관관계 화면에서 고를 수 있는 계열
+corr_series: [SPY, QQQ, TLT, SCHD, QLD, SSO, DGS10, DGS2, BAMLH0A0HYM2, VIX, DXY, OIL, USDKRW]

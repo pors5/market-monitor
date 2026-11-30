@@ -1,0 +1,32 @@
+# 받아올 데이터 목록. 이름(키)은 앱 전체에서 쓰는 식별자다.
+start: "1999-01-01"
+
+# 미국 상장 ETF (배당 재투자 가격, 달러)
+products: [SPY, QQQ, TLT, SCHD, QLD, SSO]
+
+# yfinance 시장 지표: 앱 안 이름 -> 야후 티커
+market:
+  VIX: "^VIX"
+  DXY: "DX-Y.NYB"
+  OIL: "CL=F"
+  USDKRW: "KRW=X"
+
+# FRED 시리즈: id -> 화면 이름
+fred:
+  DGS10: 미국 10년 금리
+  DGS2: 미국 2년 금리
+  DFF: 미국 기준금리(실효)
+  CPIAUCSL: CPI
+  PPIFIS: PPI(최종수요)
+  UNRATE: 실업률
+  BAMLH0A0HYM2: 하이일드 스프레드
+
+labels:
+  VIX: VIX
+  DXY: 달러인덱스
+  OIL: WTI 유가
+  USDKRW: 원달러
+  FEAR_GREED: 공포탐욕지수
+
+# 변화량을 % 수익률이 아니라 차이(%p, 점)로 보는 계열
+diff_series: [DGS10, DGS2, DFF, UNRATE, BAMLH0A0HYM2, FEAR_GREED]
