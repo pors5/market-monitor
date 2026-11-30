@@ -38,7 +38,8 @@ def main(argv=None) -> None:
     state = alerts.build_state(ctx, results, rules_cfg["macro_alerts"])
     msgs = alerts.diff(prev, state, ctx, results, rules_cfg)
 
-    report.build(ctx, cards, results, rules_cfg, ind_cfg, msgs, site / "index.html")
+    wanted = list(uni["products"]) + list(uni["market"]) + list(uni["fred"]) + ["FEAR_GREED"]
+    report.build(ctx, cards, results, rules_cfg, ind_cfg, msgs, site / "index.html", wanted)
     (site / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"페이지: {site / 'index.html'} · 알림 {len(msgs)}건")
     if msgs and not a.no_alert:

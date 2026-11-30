@@ -103,6 +103,30 @@ def test_zscore_composite_skips_missing():
     assert "없음: NOPE" in c["detail"] and c["value"] != "-"
 
 
+def test_empty_series_counts_as_missing():
+    ctx = make_ctx([1, 2])
+    ctx.prices["VIX"] = np.nan  # 받기 실패로 열만 있고 값이 없는 경우
+    assert not ctx.has("VIX") and ctx.has("IDX")
+    with pytest.raises(KeyError):
+        ctx.level("VIX")
+
+
+def test_report_builds_with_missing_data(tmp_path):
+    from monitor import report
+    n = 300
+    idx = ser([100 * 1.001 ** i for i in range(n)])
+    prices = pd.DataFrame({"SPY": idx, "QQQ": idx * 1.1, "SSO": idx, "QLD": idx, "USDKRW": 1300.0, "VIX": np.nan})
+    ctx = Ctx(prices=prices, fred={}, products=["SPY", "QQQ"], diff_series={"DGS10"},
+              rules={**RULES, "indexes": {"SPY": "SSO", "QQQ": "QLD"}})
+    res = rules.evaluate(ctx, ctx.rules)
+    ind = {"corr_series": ["SPY", "QQQ", "DGS10", "VIX"], "ratios": [["QQQ", "SPY"], ["SCHD", "SPY"]],
+           "overlays": [{"title": "t", "ratio": ["QQQ", "SPY"], "series": "DGS10"}]}
+    out = report.build(ctx, [], res, ctx.rules, ind, [], tmp_path / "index.html", ["SPY", "VIX", "DGS10"])
+    html = out.read_text(encoding="utf-8")
+    assert '"missing":["VIX","DGS10"]' in html
+    assert (tmp_path / "manifest.webmanifest").exists()
+
+
 def test_compute_all_survives_bad_card():
     out = indicators.compute_all(make_ctx([1, 2]), [{"type": "rolling_corr", "title": "x", "a": "IDX", "b": "MISSING"}])
     assert out[0]["status"] == "계산 실패"

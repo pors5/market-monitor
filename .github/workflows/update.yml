@@ -29,6 +29,14 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      # 지난번에 받은 데이터를 보관해 두었다가, 이번에 받기가 실패하면 그것으로 계산한다
+      - name: 데이터 캐시 불러오기
+        uses: actions/cache@v4
+        with:
+          path: data/cache
+          key: data-${{ github.run_id }}
+          restore-keys: data-
+
       - name: 이전 결과(gh-pages) 가져오기
         run: |
           if git ls-remote --exit-code --heads origin gh-pages >/dev/null; then
@@ -42,6 +50,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}   # 없어도 됨. 있으면 FRED 공식 API 사용
           PAGE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: python -m monitor.run --site site --max-age 0
 

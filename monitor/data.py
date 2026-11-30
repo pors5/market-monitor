@@ -6,8 +6,11 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import time
+import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -42,29 +45,60 @@ def _cached(name: str, fetch, max_age_h: float) -> pd.DataFrame:
         return old if old is not None else pd.DataFrame()
 
 
-def _get(url: str) -> str:
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode()
+def _get(url: str, timeout: float = 30, tries: int = 1) -> str:
+    """tries 번까지 다시 시도 (시도 사이 5초, 10초 … 쉼)."""
+    for k in range(tries):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read().decode()
+        except Exception:
+            if k == tries - 1:
+                raise
+            time.sleep(5 * (k + 1))
+
+
+def _yahoo_once(yf, symbols: list[str], start: str) -> pd.DataFrame:
+    raw = yf.download(symbols, start=start, auto_adjust=True, progress=False, threads=False)["Close"]
+    return raw.to_frame(symbols[0]) if isinstance(raw, pd.Series) else raw
 
 
 def fetch_yahoo(tickers: dict[str, str], start: str) -> pd.DataFrame:
-    """{앱 이름: 야후 티커} -> 이름을 열로 하는 일간 종가(배당 재투자)."""
+    """{앱 이름: 야후 티커} -> 이름을 열로 하는 일간 종가(배당 재투자).
+    한꺼번에 받은 뒤 비어 있는 종목은 하나씩 다시 받는다 (yfinance 내부 저장소 잠김 등)."""
     import yfinance as yf
 
-    raw = yf.download(list(tickers.values()), start=start, auto_adjust=True, progress=False)["Close"]
-    if isinstance(raw, pd.Series):
-        raw = raw.to_frame(list(tickers.values())[0])
+    raw = _yahoo_once(yf, list(tickers.values()), start)
+    for sym in tickers.values():
+        if sym not in raw or raw[sym].dropna().empty:
+            for k in range(3):
+                time.sleep(2 * (k + 1))
+                try:
+                    one = _yahoo_once(yf, [sym], start)
+                    if not one.iloc[:, 0].dropna().empty:
+                        raw[sym] = one.iloc[:, 0]
+                        break
+                except Exception as e:
+                    print(f"[경고] {sym} 다시 받기 실패: {e}")
     inv = {v: k for k, v in tickers.items()}
-    df = raw.rename(columns=inv)[list(tickers)]
+    df = raw.rename(columns=inv).reindex(columns=list(tickers))
     df.index = pd.to_datetime(df.index).tz_localize(None)
     return df.dropna(how="all")
 
 
 def fetch_fred(series_id: str) -> pd.DataFrame:
-    raw = _get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}")
-    d = pd.read_csv(io.StringIO(raw), index_col=0, parse_dates=True)
-    s = pd.to_numeric(d.iloc[:, 0], errors="coerce").dropna()
+    """FRED_API_KEY 가 있으면 공식 API, 없으면 CSV 내려받기. 둘 다 재시도."""
+    key = os.environ.get("FRED_API_KEY")
+    if key:
+        js = json.loads(_get("https://api.stlouisfed.org/fred/series/observations?"
+                             + urllib.parse.urlencode({"series_id": series_id, "api_key": key, "file_type": "json"}),
+                             timeout=60, tries=3))
+        s = pd.Series({pd.Timestamp(o["date"]): o["value"] for o in js["observations"]})
+    else:
+        raw = _get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}", timeout=90, tries=3)
+        d = pd.read_csv(io.StringIO(raw), index_col=0, parse_dates=True)
+        s = d.iloc[:, 0]
+    s = pd.to_numeric(s, errors="coerce").dropna()
     return s.to_frame(series_id)
 
 
@@ -89,11 +123,22 @@ class Ctx:
     rules: dict = field(default_factory=dict)  # config/rules.yaml
 
     def level(self, name: str) -> pd.Series:
+        """비어 있는 계열도 '없음'(KeyError)으로 다룬다. 쓰는 쪽은 KeyError 만 처리하면 된다."""
+        s = None
         if name in self.prices:
-            return self.prices[name].dropna()
-        if name in self.fred:
-            return self.fred[name].dropna()
-        raise KeyError(f"데이터에 없는 계열: {name}")
+            s = self.prices[name].dropna()
+        elif name in self.fred:
+            s = self.fred[name].dropna()
+        if s is None or s.empty:
+            raise KeyError(f"데이터에 없는 계열: {name}")
+        return s
+
+    def has(self, name: str) -> bool:
+        try:
+            self.level(name)
+            return True
+        except KeyError:
+            return False
 
     def change(self, name: str, s: pd.Series | None = None) -> pd.Series:
         """금리·스프레드처럼 diff_series 에 있으면 차이, 아니면 수익률."""
@@ -114,8 +159,11 @@ def load_all(cfg: dict, max_age_h: float = 3) -> Ctx:
     yahoo = {t: t for t in cfg["products"]} | dict(cfg["market"])
     prices = _cached("prices", lambda: fetch_yahoo(yahoo, start), max_age_h)
     fred = {}
-    for sid in cfg["fred"]:
-        df = _cached(f"fred_{sid}", lambda sid=sid: fetch_fred(sid), max_age_h)
+    # FRED 는 느릴 때가 많아 동시에 받는다 (재시도 포함해도 전체 시간이 길어지지 않게)
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        got = dict(zip(cfg["fred"], ex.map(
+            lambda sid: _cached(f"fred_{sid}", lambda: fetch_fred(sid), max_age_h), cfg["fred"])))
+    for sid, df in got.items():
         if not df.empty:
             fred[sid] = df.iloc[:, 0]
     fg = _cached("fear_greed", fetch_fear_greed, max_age_h)

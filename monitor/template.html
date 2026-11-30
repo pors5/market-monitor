@@ -137,7 +137,8 @@ const toneIcon = {ok:'●', warn:'▲', hot:'◆', na:'○'};
 
 // ---------- 머리말·알림
 function stamp(){
-  document.getElementById('stamp').textContent = `갱신 ${D.updated} · 가격 기준일 ${D.asof}` + (navigator.onLine ? '' : ' · 오프라인: 마지막 저장본');
+  document.getElementById('stamp').textContent = `갱신 ${D.updated} · 가격 기준일 ${D.asof}` + (navigator.onLine ? '' : ' · 오프라인: 마지막 저장본')
+    + (D.missing.length ? ` · 이번에 못 받은 데이터: ${D.missing.join(', ')}` : '');
 }
 stamp(); addEventListener('online', stamp); addEventListener('offline', stamp);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -302,7 +303,7 @@ Object.entries(D.corr.names).forEach(([k, v]) => { ca.add(new Option(v, k)); cb.
 ca.value = 'SPY'; cb.value = 'TLT';
 [['60일', 60], ['120일', 120], ['250일', 250]].forEach(([l, v]) => cw.add(new Option(l, v)));
 cw.value = '120';
-D.products.forEach(t => tt.add(new Option(t, t)));
+Object.keys(D.tech).forEach(t => tt.add(new Option(t, t)));
 [ca, cb, cw].forEach(e => e.onchange = drawCorr); tt.onchange = drawTech;
 
 function drawAll(){

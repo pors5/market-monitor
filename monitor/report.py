@@ -42,6 +42,8 @@ def overlay_data(ctx):
 def tech_data(ctx, days=520):
     out = {}
     for t in ctx.products:
+        if not ctx.has(t):
+            continue
         p = ctx.level(t)
         ma20, sd20 = p.rolling(20).mean(), p.rolling(20).std()
         d = p.diff()
@@ -64,6 +66,7 @@ def _aligned_levels(ctx, names, years):
 
 
 def corr_data(ctx, names, years=10):
+    names = [n for n in names if ctx.has(n)]
     lv = _aligned_levels(ctx, names, years)
     daily = pd.DataFrame({n: ctx.change(n, lv[n]) for n in names}).iloc[1:]
     wk = lv.resample("W-FRI").last()
@@ -79,6 +82,7 @@ def corr_data(ctx, names, years=10):
 
 
 def heat_data(ctx, names):
+    names = [n for n in names if ctx.has(n)]
     lv = _aligned_levels(ctx, names, 10)
     ch = pd.DataFrame({n: ctx.change(n, lv[n]) for n in names}).iloc[1:]
     out = {}
@@ -91,6 +95,8 @@ def heat_data(ctx, names):
 def ratio_data(ctx, pairs, years=5):
     out = []
     for a, b in pairs:
+        if not (ctx.has(a) and ctx.has(b)):
+            continue
         r = (ctx.level(a) / ctx.level(b)).dropna()
         ma = r.rolling(200).mean()
         cut = r.index >= r.index[-1] - pd.DateOffset(years=years)
@@ -105,6 +111,8 @@ def overlay_series_data(ctx, overlays, years=8):
     out = []
     for o in overlays:
         a, b = o["ratio"]
+        if not all(ctx.has(n) for n in (a, b, o["series"])):
+            continue
         lv = _aligned_levels(ctx, [a, b, o["series"]], years)
         ratio = lv[a] / lv[b]
         w = o.get("corr_window", 120)
@@ -132,12 +140,12 @@ def macro_table(ctx):
             val = f"{s.iloc[-1]:,.2f}"
         rows.append({"name": ctx.label(n), "value": val, "chg": chg, "date": s.index[-1].strftime("%m-%d")})
     for n in ["CPIAUCSL", "PPIFIS"]:
-        if n in ctx.fred:
-            s = ctx.fred[n]
+        if ctx.has(n):
+            s = ctx.level(n)
             rows.append({"name": ctx.label(n) + " 전년比", "value": f"{(s.iloc[-1] / s.iloc[-13] - 1) * 100:.1f}%",
                          "chg": f"전월 {(s.iloc[-2] / s.iloc[-14] - 1) * 100:.1f}%", "date": s.index[-1].strftime("%Y-%m")})
-    if "UNRATE" in ctx.fred:
-        s = ctx.fred["UNRATE"]
+    if ctx.has("UNRATE"):
+        s = ctx.level("UNRATE")
         rows.append({"name": ctx.label("UNRATE"), "value": f"{s.iloc[-1]:.1f}%", "chg": f"전월 {s.iloc[-2]:.1f}%",
                      "date": s.index[-1].strftime("%Y-%m")})
     return rows
@@ -160,21 +168,32 @@ def rules_view(results, rules_cfg):
             "tiers": [{"dd": int(t["drawdown"] * 100), "deploy": t["deploy"]} for t in rules_cfg["tiers"]]}
 
 
-def build(ctx, cards, rule_results, rules_cfg, ind_cfg, messages, out_path: Path):
+def _safe(name, fn, default):
+    """한 섹션이 실패해도 페이지 전체는 만든다."""
+    try:
+        return fn()
+    except Exception as e:
+        print(f"[경고] {name} 섹션 생성 실패: {e!r}")
+        return default
+
+
+def build(ctx, cards, rule_results, rules_cfg, ind_cfg, messages, out_path: Path, wanted=()):
+    empty_corr = {"names": {}, "unit": {}, "daily": {"dates": [], "v": {}}, "weekly": {"dates": [], "v": {}}}
     payload = {
         "updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M KST"),
         "asof": ctx.level("SPY").index[-1].strftime("%Y-%m-%d"),
         "products": ctx.products,
         "colors": {"light": COLORS_LIGHT, "dark": COLORS_DARK},
+        "missing": [ctx.label(n) for n in wanted if not ctx.has(n)],
         "cards": cards,
         "rules": rules_view(rule_results, rules_cfg),
-        "macro": macro_table(ctx),
-        "overlay": overlay_data(ctx),
-        "tech": tech_data(ctx),
-        "corr": corr_data(ctx, ind_cfg["corr_series"]),
-        "heat": heat_data(ctx, ind_cfg["corr_series"]),
-        "ratios": ratio_data(ctx, ind_cfg["ratios"]),
-        "overlays": overlay_series_data(ctx, ind_cfg.get("overlays", [])),
+        "macro": _safe("거시지표 표", lambda: macro_table(ctx), []),
+        "overlay": _safe("겹쳐보기", lambda: overlay_data(ctx), {"dates": [], "series": {}, "fx": []}),
+        "tech": _safe("기술적 지표", lambda: tech_data(ctx), {}),
+        "corr": _safe("상관관계", lambda: corr_data(ctx, ind_cfg["corr_series"]), empty_corr),
+        "heat": _safe("히트맵", lambda: heat_data(ctx, ind_cfg["corr_series"]), {"labels": [], "periods": {}}),
+        "ratios": _safe("비율 차트", lambda: ratio_data(ctx, ind_cfg["ratios"]), []),
+        "overlays": _safe("겹침 차트", lambda: overlay_series_data(ctx, ind_cfg.get("overlays", [])), []),
         "messages": messages,
     }
     js = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
