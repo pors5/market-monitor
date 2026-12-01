@@ -10,24 +10,26 @@
 <meta name="theme-color" content="#f9f9f7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0d0d0d" media="(prefers-color-scheme: dark)">
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<script src="https://unpkg.com/lightweight-charts@5.2.1/dist/lightweight-charts.standalone.production.js"></script>
 <style>
 :root{
   --page:#f9f9f7; --surface:#fcfcfb; --line:#e4e3de; --grid:#ecebe7;
   --text:#0b0b0b; --text2:#52514e; --muted:#7a7974;
   --ok:#0ca30c; --warn:#fab219; --hot:#d03b3b; --na:#9a9993;
   --div-neg:#e34948; --div-mid:#f0efec; --div-pos:#2a78d6; --accent:#2a78d6;
+  --up:#d03b3b; --down:#2a78d6;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
     --page:#0d0d0d; --surface:#1a1a19; --line:#2e2e2c; --grid:#2a2a28;
     --text:#f0efec; --text2:#c3c2b7; --muted:#8f8e86;
-    --div-neg:#e66767; --div-mid:#383835; --div-pos:#3987e5; --accent:#3987e5;
+    --div-neg:#e66767; --div-mid:#383835; --div-pos:#3987e5; --accent:#3987e5; --up:#e66767; --down:#3987e5;
   }
 }
 :root[data-theme="dark"]{
   --page:#0d0d0d; --surface:#1a1a19; --line:#2e2e2c; --grid:#2a2a28;
   --text:#f0efec; --text2:#c3c2b7; --muted:#8f8e86;
-  --div-neg:#e66767; --div-mid:#383835; --div-pos:#3987e5; --accent:#3987e5;
+  --div-neg:#e66767; --div-mid:#383835; --div-pos:#3987e5; --accent:#3987e5; --up:#e66767; --down:#3987e5;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
@@ -52,6 +54,10 @@ h2{font-size:17px;margin:0 0 4px}
 .ctrl button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .chart{width:100%;height:340px}
 .chart.tall{height:520px}
+.lw-wrap{position:relative;width:100%;height:440px;touch-action:pan-y}
+#lw{position:absolute;inset:0}
+.lw-legend{position:absolute;left:6px;top:4px;z-index:3;font-size:12px;line-height:1.35;pointer-events:none;font-variant-numeric:tabular-nums;color:var(--text2);background:color-mix(in srgb,var(--surface) 80%,transparent);padding:2px 4px;border-radius:6px}
+.lw-legend b{color:var(--text)}
 table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
 th{color:var(--text2);font-weight:600}
@@ -71,12 +77,21 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
   <p id="missing" class="note"></p>
 </header>
 <nav>
-  <a href="#s-cards">보조지표</a><a href="#s-overlay">겹쳐보기</a><a href="#s-corr">상관관계</a>
-  <a href="#s-heat">히트맵</a><a href="#s-ratio">비율</a><a href="#s-tech">기술적</a><a href="#s-rules">규칙</a><a href="#s-macro">거시</a>
+  <a href="#s-cards">보조지표</a><a href="#s-chart">차트</a><a href="#s-overlay">겹쳐보기</a><a href="#s-corr">상관관계</a>
+  <a href="#s-heat">히트맵</a><a href="#s-ratio">비율</a><a href="#s-rules">규칙</a><a href="#s-macro">거시</a>
 </nav>
 <div id="msgs"></div>
 
 <section id="s-cards"><h2>나만의 보조지표</h2><p class="sub">작은 선은 최근 흐름입니다. 정의는 config/indicators.yaml</p><div class="cards" id="cards"></div></section>
+
+<section id="s-chart">
+  <h2>차트</h2><p class="sub">두 손가락으로 확대·축소, 옆으로 끌어 이동. 길게 누르면 그날 값. 실제 거래 가격(배당 미조정), 달러.</p>
+  <div class="ctrl" id="lw-t"></div>
+  <div class="ctrl" id="lw-tf"></div>
+  <div class="ctrl" id="lw-opt"></div>
+  <div class="lw-wrap"><div id="lw"></div><div class="lw-legend" id="lw-legend"></div></div>
+  <p class="note" id="lw-note"></p>
+</section>
 
 <section id="s-overlay">
   <h2>겹쳐보기</h2><p class="sub">기간 시작을 0%로 맞춘 누적 수익률 (배당 재투자). 범례를 누르면 켜고 끕니다.</p>
@@ -100,12 +115,6 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 </section>
 
 <section id="s-ratio"><h2>비율 차트 (상대강도)</h2><p class="sub">오르면 앞쪽이 더 강하다는 뜻. 점선은 200일 평균.</p><div id="ratios"></div><div id="overlays"></div></section>
-
-<section id="s-tech">
-  <h2>기술적 지표</h2><p class="sub">최근 2년. 가격·50/200일선·볼린저밴드, RSI(14), MACD(12,26,9)</p>
-  <div class="ctrl"><select id="tt"></select></div>
-  <div class="chart tall" id="tech"></div>
-</section>
 
 <section id="s-rules"><h2>하락 단계 규칙</h2><p class="sub" id="rules-sub"></p><div id="rules"></div></section>
 
@@ -261,22 +270,118 @@ function drawRatios(){
   });
 }
 
-// ---------- 기술적
-function drawTech(){
-  const d = D.tech[tt.value], ax = axStyle(), c = colorOf(tt.value);
-  const L = (y, name, color, extra) => Object.assign({x:d.dates, y, name, type:'scatter', mode:'lines', line:{width:1.5, color}, hovertemplate:'%{y:.2f}'}, extra || {});
-  Plotly.react('tech', [
-    L(d.bbU, '볼린저 상단', css('--muted'), {line:{width:1, dash:'dot', color:css('--muted')}, yaxis:'y', hoverinfo:'skip'}),
-    L(d.bbL, '볼린저 하단', css('--muted'), {line:{width:1, dash:'dot', color:css('--muted')}, yaxis:'y', hoverinfo:'skip', showlegend:false}),
-    L(d.close, tt.value, c, {line:{width:2, color:c}, yaxis:'y'}),
-    L(d.ma50, '50일선', pal()[6], {yaxis:'y'}), L(d.ma200, '200일선', pal()[7], {yaxis:'y'}),
-    L(d.rsi, 'RSI', css('--accent'), {yaxis:'y2', hovertemplate:'%{y:.0f}'}),
-    L(d.macd, 'MACD', css('--accent'), {yaxis:'y3'}), L(d.signal, '시그널', pal()[1], {yaxis:'y3'}),
-    {x:d.dates, y:d.hist, name:'히스토그램', type:'bar', marker:{color:d.hist.map(v => v >= 0 ? css('--div-pos') : css('--div-neg'))}, yaxis:'y3', hovertemplate:'%{y:.2f}'}],
-    baseLayout({legend:{orientation:'h', y:-0.08, font:{size:11}}, xaxis:Object.assign({}, ax),
-      yaxis:Object.assign({}, ax, {domain:[0.45,1]}), yaxis2:Object.assign({}, ax, {domain:[0.24,0.41], range:[0,100], tickvals:[30,70]}),
-      yaxis3:Object.assign({}, ax, {domain:[0,0.2]}), bargap:0.2}), CFG);
+// ---------- 캔들 차트 (TradingView lightweight-charts)
+const LW = window.LightweightCharts;
+const CH = {t: (D.candleTickers || [])[0] || 'SPY', tf: 'D', type: 'candle', ma: {20: true, 60: true, 120: false}, rsi: false};
+const MA_COLOR = {20: 3, 60: 6, 120: 1};  // 팔레트 칸 번호
+let CANDLES = null, lwChart = null;
+
+function sma(v, n){
+  const out = new Array(v.length).fill(null); let sum = 0;
+  for (let i = 0; i < v.length; i++){ sum += v[i]; if (i >= n) sum -= v[i - n]; if (i >= n - 1) out[i] = sum / n; }
+  return out;
 }
+function rsi14(v){
+  const out = new Array(v.length).fill(null); let ag = 0, al = 0;
+  for (let i = 1; i < v.length; i++){
+    const d = v[i] - v[i-1], g = Math.max(d, 0), l = Math.max(-d, 0);
+    if (i <= 14){ ag += g / 14; al += l / 14; if (i === 14) out[i] = 100 - 100 / (1 + ag / (al || 1e-9)); }
+    else { ag = (ag * 13 + g) / 14; al = (al * 13 + l) / 14; out[i] = 100 - 100 / (1 + ag / (al || 1e-9)); }
+  }
+  return out;
+}
+const tKey = t => typeof t === 'string' ? t : `${t.year}-${String(t.month).padStart(2, '0')}-${String(t.day).padStart(2, '0')}`;
+const fmt = v => v == null ? '-' : v.toFixed(2);
+const fmtVol = v => v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'K' : String(v);
+
+async function loadCandles(){
+  try { CANDLES = await fetch('candles.json', {cache: 'no-cache'}).then(r => r.json()); }
+  catch (e) { document.getElementById('lw-note').textContent = '차트 데이터를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.'; return; }
+  drawLW();
+}
+
+function lwButtons(){
+  buttons(document.getElementById('lw-t'), (D.candleTickers || []).map(t => [t, t]), 't', CH, drawLW);
+  buttons(document.getElementById('lw-tf'), [['일봉', 'D'], ['주봉', 'W'], ['월봉', 'M']], 'tf', CH, drawLW);
+  const opt = document.getElementById('lw-opt'); opt.innerHTML = '';
+  const tog = (label, on, fn) => {
+    const b = document.createElement('button'); b.textContent = label; b.className = on ? 'on' : '';
+    b.onclick = () => { fn(); lwButtons(); drawLW(); }; opt.appendChild(b);
+  };
+  tog(CH.type === 'candle' ? '캔들 ⇄ 선' : '선 ⇄ 캔들', false, () => { CH.type = CH.type === 'candle' ? 'line' : 'candle'; });
+  [20, 60, 120].forEach(n => tog(`${n}이평`, CH.ma[n], () => { CH.ma[n] = !CH.ma[n]; }));
+  tog('RSI', CH.rsi, () => { CH.rsi = !CH.rsi; });
+}
+
+function drawLW(){
+  if (!CANDLES || !LW) return;
+  const bars = (CANDLES[CH.t] || {})[CH.tf] || [];
+  if (lwChart){ lwChart.remove(); lwChart = null; }
+  const el = document.getElementById('lw');
+  const up = css('--up'), down = css('--down');
+  const chart = LW.createChart(el, {
+    autoSize: true,
+    layout: {background: {type: 'solid', color: 'transparent'}, textColor: css('--text2'), fontSize: 11,
+             panes: {separatorColor: css('--line')}},
+    grid: {vertLines: {color: css('--grid')}, horzLines: {color: css('--grid')}},
+    rightPriceScale: {borderColor: css('--line')},
+    timeScale: {borderColor: css('--line'), rightOffset: 3},
+    crosshair: {mode: LW.CrosshairMode.Normal},
+    handleScroll: {vertTouchDrag: false},  // 세로로 끌면 페이지가 스크롤되게
+    localization: {locale: 'ko-KR'},
+  });
+  const data = bars.map(b => ({time: b[0], open: b[1], high: b[2], low: b[3], close: b[4]}));
+  const main = CH.type === 'candle'
+    ? chart.addSeries(LW.CandlestickSeries, {upColor: up, downColor: down, borderUpColor: up, borderDownColor: down, wickUpColor: up, wickDownColor: down})
+    : chart.addSeries(LW.LineSeries, {color: css('--accent'), lineWidth: 2});
+  main.setData(CH.type === 'candle' ? data : data.map(d => ({time: d.time, value: d.close})));
+  const vol = chart.addSeries(LW.HistogramSeries, {priceScaleId: 'vol', priceFormat: {type: 'volume'}, lastValueVisible: false, priceLineVisible: false});
+  chart.priceScale('vol').applyOptions({scaleMargins: {top: 0.82, bottom: 0}});
+  vol.setData(bars.map(b => ({time: b[0], value: b[5], color: (b[4] >= b[1] ? up : down) + '55'})));
+  const closes = bars.map(b => b[4]);
+  const maVals = {};
+  [20, 60, 120].forEach(n => {
+    if (!CH.ma[n]) return;
+    const m = sma(closes, n); maVals[n] = m;
+    const s = chart.addSeries(LW.LineSeries, {color: pal()[MA_COLOR[n]], lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false});
+    s.setData(bars.map((b, i) => m[i] == null ? {time: b[0]} : {time: b[0], value: m[i]}));
+  });
+  let rv = null;
+  if (CH.rsi){
+    rv = rsi14(closes);
+    const rs = chart.addSeries(LW.LineSeries, {color: css('--accent'), lineWidth: 1, priceLineVisible: false}, 1);
+    rs.setData(bars.map((b, i) => rv[i] == null ? {time: b[0]} : {time: b[0], value: rv[i]}));
+    [70, 30].forEach(p => rs.createPriceLine({price: p, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false}));
+    try { chart.panes()[1].setHeight(90); } catch (e) {}
+  }
+  const n = bars.length, show = {D: 120, W: 104, M: 120}[CH.tf];
+  if (n) chart.timeScale().setVisibleLogicalRange({from: Math.max(0, n - show), to: n + 2});
+  // 범례: 십자선이 있으면 그 봉, 없으면 마지막 봉
+  const idx = new Map(bars.map((b, i) => [b[0], i]));
+  const tfName = {D: '일봉', W: '주봉', M: '월봉'}[CH.tf];
+  const legend = i => {
+    const b = bars[i], box = document.getElementById('lw-legend');
+    if (!b) { box.textContent = ''; return; }
+    const prev = i > 0 ? bars[i - 1][4] : b[1], chg = (b[4] / prev - 1) * 100;
+    const mas = Object.keys(maVals).map(k => `${k}이평 ${fmt(maVals[k][i])}`).join(' · ');
+    box.innerHTML =
+      `<b>${CH.t}</b> ${tfName} ${b[0]}<br>시 ${fmt(b[1])} 고 ${fmt(b[2])} 저 ${fmt(b[3])} 종 ` +
+      `<b style="color:${chg >= 0 ? up : down}">${fmt(b[4])} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)</b>` +
+      `<br>거래량 ${fmtVol(b[5])}${mas ? ' · ' + mas : ''}${rv ? ` · RSI ${rv[i] == null ? '-' : rv[i].toFixed(0)}` : ''}`;
+  };
+  chart.subscribeCrosshairMove(p => legend(p && p.time != null ? idx.get(tKey(p.time)) : n - 1));
+  legend(n - 1);
+  document.getElementById('lw-note').textContent = CH.tf === 'D' ? '일봉은 최근 5년, 주봉·월봉은 상장 이후 전체입니다.' : '';
+  lwChart = chart;
+}
+
+// ---------- 값 상자 닫기: 차트 밖을 누르면 떠 있던 값이 사라지게
+document.addEventListener('pointerdown', e => {
+  document.querySelectorAll('.js-plotly-plot').forEach(gd => {
+    if (!gd.contains(e.target)) { try { Plotly.Fx.unhover(gd); } catch (_) {} }
+  });
+  if (lwChart && !document.getElementById('lw').contains(e.target)) { try { lwChart.clearCrosshairPosition(); } catch (_) {} }
+}, {passive: true});
 
 // ---------- 규칙
 function drawRules(){
@@ -300,21 +405,21 @@ function drawMacro(){
 }
 
 // ---------- 초기화
-const ca = document.getElementById('ca'), cb = document.getElementById('cb'), cw = document.getElementById('cw'), tt = document.getElementById('tt');
+const ca = document.getElementById('ca'), cb = document.getElementById('cb'), cw = document.getElementById('cw');
 Object.entries(D.corr.names).forEach(([k, v]) => { ca.add(new Option(v, k)); cb.add(new Option(v, k)); });
 ca.value = 'SPY'; cb.value = 'TLT';
 [['60일', 60], ['120일', 120], ['250일', 250]].forEach(([l, v]) => cw.add(new Option(l, v)));
 cw.value = '120';
-Object.keys(D.tech).forEach(t => tt.add(new Option(t, t)));
-[ca, cb, cw].forEach(e => e.onchange = drawCorr); tt.onchange = drawTech;
+[ca, cb, cw].forEach(e => e.onchange = drawCorr);
 
 function drawAll(){
-  drawCards(); drawOverlay(); drawCorr(); drawHeat(); drawRatios(); drawTech(); drawRules(); drawMacro();
+  drawCards(); drawOverlay(); drawCorr(); drawHeat(); drawRatios(); drawRules(); lwButtons(); drawLW(); drawMacro();
   buttons(document.getElementById('ov-period'), PERIODS.map(p => [p[0], p[0]]), 'period', OV, drawOverlay);
   buttons(document.getElementById('ov-cur'), [['원화', 'KRW'], ['달러', 'USD']], 'cur', OV, drawOverlay);
   buttons(document.getElementById('hp'), Object.keys(D.heat.periods).map(k => [k, k]), 'p', HP, drawHeat);
 }
 drawAll();
+loadCandles();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawAll);
 </script>
 </body>

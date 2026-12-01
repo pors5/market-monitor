@@ -183,6 +183,26 @@ def fetch_fred(series_id: str) -> pd.DataFrame:
     raise RuntimeError(" / ".join(tried))
 
 
+def fetch_ohlc(symbol: str, start: str) -> pd.DataFrame:
+    """캔들 차트용 시가·고가·저가·종가·거래량. 배당은 조정하지 않고 액면분할만 반영
+    (TradingView 같은 차트 사이트의 기본 표시와 같은 가격)."""
+    import yfinance as yf
+
+    for k in range(3):
+        try:
+            df = yf.download(symbol, start=start, auto_adjust=False, progress=False, threads=False)
+            if isinstance(df.columns, pd.MultiIndex):
+                df.columns = df.columns.get_level_values(0)
+            df = df[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
+            if not df.empty:
+                df.index = pd.to_datetime(df.index).tz_localize(None)
+                return df
+        except Exception as e:
+            print(f"[경고] {symbol} 캔들 받기 재시도 ({e})")
+        time.sleep(2 * (k + 1))
+    return pd.DataFrame()
+
+
 def fetch_fear_greed() -> pd.DataFrame:
     """CNN 공포탐욕지수 일간 이력. 공식 API가 아니라서 끊길 수 있다."""
     js = json.loads(_get("https://production.dataviz.cnn.io/index/fearandgreed/graphdata/2020-09-01"))
@@ -208,6 +228,7 @@ class Ctx:
     diff_series: set[str] = field(default_factory=set)
     products: list[str] = field(default_factory=list)
     rules: dict = field(default_factory=dict)  # config/rules.yaml
+    ohlc: dict = field(default_factory=dict)  # 캔들 차트용 {상품: 시가·고가·저가·종가·거래량}
 
     def level(self, name: str) -> pd.Series:
         """비어 있는 계열도 '없음'(KeyError)으로 다룬다. 쓰는 쪽은 KeyError 만 처리하면 된다."""
@@ -256,6 +277,11 @@ def load_all(cfg: dict, max_age_h: float = 3) -> Ctx:
     fg = _cached("fear_greed", fetch_fear_greed, max_age_h)
     if not fg.empty:
         fred["FEAR_GREED"] = fg.iloc[:, 0]
+    ohlc = {}
+    for t in cfg["products"]:
+        df = _cached(f"ohlc_{t}", lambda t=t: fetch_ohlc(t, start), max_age_h)
+        if not df.empty:
+            ohlc[t] = df
     labels = {t: t for t in cfg["products"]} | dict(cfg["fred"]) | dict(cfg.get("labels", {}))
     return Ctx(prices=prices, fred=fred, labels=labels, diff_series=set(cfg.get("diff_series", [])),
-               products=list(cfg["products"]))
+               products=list(cfg["products"]), ohlc=ohlc)

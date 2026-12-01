@@ -41,25 +41,6 @@ def overlay_data(ctx):
     return {"dates": _dates(df.index), "series": {t: _arr(df[t], 3) for t in ctx.products}, "fx": _arr(fx, 2)}
 
 
-def tech_data(ctx, days=520):
-    out = {}
-    for t in ctx.products:
-        if not ctx.has(t):
-            continue
-        p = ctx.level(t)
-        ma20, sd20 = p.rolling(20).mean(), p.rolling(20).std()
-        d = p.diff()
-        up, dn = d.clip(lower=0).ewm(alpha=1 / 14).mean(), (-d.clip(upper=0)).ewm(alpha=1 / 14).mean()
-        rsi = 100 - 100 / (1 + up / dn)
-        macd = p.ewm(span=12).mean() - p.ewm(span=26).mean()
-        sig = macd.ewm(span=9).mean()
-        df = pd.DataFrame({"close": p, "ma50": p.rolling(50).mean(), "ma200": p.rolling(200).mean(),
-                           "bbU": ma20 + 2 * sd20, "bbL": ma20 - 2 * sd20, "rsi": rsi, "macd": macd,
-                           "signal": sig, "hist": macd - sig}).iloc[-days:]
-        out[t] = {"dates": _dates(df.index)} | {c: _arr(df[c], 3) for c in df.columns}
-    return out
-
-
 def _aligned_levels(ctx, names, years):
     base = ctx.level("SPY").index
     base = base[base >= base[-1] - pd.DateOffset(years=years)]
@@ -125,6 +106,27 @@ def overlay_series_data(ctx, overlays, years=8):
     return out
 
 
+def _bars(df: pd.DataFrame, rule: str | None) -> list:
+    """[날짜, 시가, 고가, 저가, 종가, 거래량] 목록. rule 이 W/M 이면 주봉·월봉으로 묶는다.
+    봉의 날짜는 그 주·달의 첫 거래일."""
+    if rule:
+        g = df.groupby(df.index.to_period(rule))
+        df = pd.DataFrame({"Open": g["Open"].first(), "High": g["High"].max(), "Low": g["Low"].min(),
+                           "Close": g["Close"].last(), "Volume": g["Volume"].sum(),
+                           "date": g.apply(lambda x: x.index[0])}).set_index("date")
+    return [[d.strftime("%Y-%m-%d"), _num(o, 2), _num(h, 2), _num(l, 2), _num(c, 2), int(v) if v == v else 0]
+            for d, o, h, l, c, v in zip(df.index, df.Open, df.High, df.Low, df.Close, df.Volume)]
+
+
+def candle_data(ctx, daily_years=5) -> dict:
+    """캔들 차트 데이터 (따로 candles.json 으로 저장해 페이지를 가볍게). 일봉은 최근 daily_years년."""
+    out = {}
+    for t, df in ctx.ohlc.items():
+        d = df[df.index >= df.index[-1] - pd.DateOffset(years=daily_years)]
+        out[t] = {"D": _bars(d, None), "W": _bars(df, "W-FRI"), "M": _bars(df, "M")}
+    return out
+
+
 def macro_table(ctx):
     rows = []
     for n in ["DGS10", "DGS2", "DFF", "BAMLH0A0HYM2", "VIX", "DXY", "OIL", "USDKRW", "FEAR_GREED"]:
@@ -185,13 +187,13 @@ def build(ctx, cards, rule_results, rules_cfg, ind_cfg, messages, out_path: Path
         "updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M KST"),
         "asof": ctx.level("SPY").index[-1].strftime("%Y-%m-%d"),
         "products": ctx.products,
+        "candleTickers": list(ctx.ohlc),
         "colors": {"light": COLORS_LIGHT, "dark": COLORS_DARK},
         "missing": [ctx.label(n) for n in wanted if not ctx.has(n)],
         "cards": cards,
         "rules": rules_view(rule_results, rules_cfg),
         "macro": _safe("거시지표 표", lambda: macro_table(ctx), []),
         "overlay": _safe("겹쳐보기", lambda: overlay_data(ctx), {"dates": [], "series": {}, "fx": []}),
-        "tech": _safe("기술적 지표", lambda: tech_data(ctx), {}),
         "corr": _safe("상관관계", lambda: corr_data(ctx, ind_cfg["corr_series"]), empty_corr),
         "heat": _safe("히트맵", lambda: heat_data(ctx, ind_cfg["corr_series"]), {"labels": [], "periods": {}}),
         "ratios": _safe("비율 차트", lambda: ratio_data(ctx, ind_cfg["ratios"]), []),
@@ -199,6 +201,9 @@ def build(ctx, cards, rule_results, rules_cfg, ind_cfg, messages, out_path: Path
         "messages": messages,
     }
     js = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    candles = _safe("캔들 차트", lambda: candle_data(ctx), {})
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    (out_path.parent / "candles.json").write_text(json.dumps(candles, separators=(",", ":")), encoding="utf-8")
     html = TEMPLATE.read_text(encoding="utf-8").replace("/*__DATA__*/null", js)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html, encoding="utf-8")
