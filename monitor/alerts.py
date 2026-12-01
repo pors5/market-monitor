@@ -9,6 +9,8 @@ import os
 import urllib.parse
 import urllib.request
 
+from .data import monthly
+
 
 def build_state(ctx, rule_results: list[dict], macro_ids: list[str]) -> dict:
     st = {"rules": {}, "macro": {}}
@@ -25,7 +27,7 @@ def build_state(ctx, rule_results: list[dict], macro_ids: list[str]) -> dict:
 
 
 def _macro_msg(ctx, m: str) -> str:
-    s = ctx.fred[m]
+    s = monthly(ctx.fred[m])
     label = ctx.label(m)
     if m == "UNRATE":
         return f"📊 {label} {s.index[-1]:%Y-%m}: {s.iloc[-1]:.1f}% (전월 {s.iloc[-2]:.1f}%)"

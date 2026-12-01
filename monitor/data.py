@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -37,6 +38,11 @@ def _cached(name: str, fetch, max_age_h: float) -> pd.DataFrame:
         df = fetch()
         if df is None or df.empty:
             raise ValueError("빈 데이터")
+        # 지난 캐시와 합친다 (최근 몇 년만 주는 출처여도 이력이 쌓이게, 새 값이 우선)
+        old = _read_cache(name)
+        if old is not None and not old.empty and list(old.columns) == list(df.columns):
+            df = pd.concat([old, df])
+            df = df[~df.index.duplicated(keep="last")].sort_index()
         df.to_csv(p)
         return df
     except Exception as e:  # 네트워크·형식 오류 모두 캐시로 대체
@@ -86,20 +92,95 @@ def fetch_yahoo(tickers: dict[str, str], start: str) -> pd.DataFrame:
     return df.dropna(how="all")
 
 
+# FRED 가 막혔을 때 쓰는 공식 대체 출처 (키 불필요)
+#   미국 재무부 일간 국채금리: DGS10, DGS2  /  미국 노동통계국(BLS): CPI, PPI, 실업률 (계절조정, FRED 와 같은 값)
+TREASURY_COL = {"DGS10": "10 Yr", "DGS2": "2 Yr"}
+BLS_ID = {"CPIAUCSL": "CUSR0000SA0", "PPIFIS": "WPSFD4", "UNRATE": "LNS14000000"}
+OFFICIAL_UA = {"User-Agent": "market-monitor personal dashboard"}
+_memo: dict = {}
+_lock = threading.Lock()  # FRED 계열을 동시에 받으므로 대체 출처는 한 번만 받게
+
+
+def _fred_api(series_id: str, key: str) -> pd.Series:
+    js = json.loads(_get("https://api.stlouisfed.org/fred/series/observations?"
+                         + urllib.parse.urlencode({"series_id": series_id, "api_key": key, "file_type": "json"}),
+                         timeout=60, tries=3))
+    return pd.Series({pd.Timestamp(o["date"]): o["value"] for o in js["observations"]})
+
+
+def _fred_csv(series_id: str) -> pd.Series:
+    # GitHub 서버에서는 응답이 없을 때가 많아 짧게 한 번만 시도한다
+    raw = _get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}", timeout=20, tries=1)
+    return pd.read_csv(io.StringIO(raw), index_col=0, parse_dates=True).iloc[:, 0]
+
+
+def _treasury(series_id: str) -> pd.Series:
+    """재무부 CSV 는 연도별이라, 캐시에 있으면 마지막 해부터, 없으면 최근 11년을 받는다."""
+    with _lock:
+        if "treasury" not in _memo:
+            _memo["treasury"] = _treasury_all()
+    return _memo["treasury"][TREASURY_COL[series_id]]
+
+
+def _treasury_all() -> pd.DataFrame:
+    old = _read_cache("fred_DGS10")
+    this = pd.Timestamp.now().year
+    first = old.index[-1].year if old is not None and not old.empty else this - 10
+    parts = []
+    for y in range(first, this + 1):
+        url = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"
+               f"{y}/all?type=daily_treasury_yield_curve&field_tdr_date_value={y}&page&_format=csv")
+        req = urllib.request.Request(url, headers=OFFICIAL_UA)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            parts.append(pd.read_csv(io.StringIO(r.read().decode()), index_col=0, parse_dates=True))
+    return pd.concat(parts).sort_index()
+
+
+def _bls(series_id: str) -> pd.Series:
+    """BLS 공개 API v1 (키 없음, 최근 약 3년). 세 계열을 한 번에 받는다."""
+    with _lock:
+        if "bls" not in _memo:
+            _memo["bls"] = _bls_all()
+    return _memo["bls"][BLS_ID[series_id]]
+
+
+def _bls_all() -> dict:
+    body = json.dumps({"seriesid": list(BLS_ID.values())}).encode()
+    req = urllib.request.Request("https://api.bls.gov/publicAPI/v1/timeseries/data/", data=body,
+                                 headers=OFFICIAL_UA | {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        js = json.loads(r.read().decode())
+    if js.get("status") != "REQUEST_SUCCEEDED":
+        raise ValueError(f"BLS: {js.get('message')}")
+    out = {}
+    for s in js["Results"]["series"]:
+        out[s["seriesID"]] = pd.Series({pd.Timestamp(f"{d['year']}-{d['period'][1:]}-01"): d["value"]
+                                        for d in s["data"] if d["period"].startswith("M") and d["period"] != "M13"})
+    return out
+
+
 def fetch_fred(series_id: str) -> pd.DataFrame:
-    """FRED_API_KEY 가 있으면 공식 API, 없으면 CSV 내려받기. 둘 다 재시도."""
-    key = os.environ.get("FRED_API_KEY")
-    if key:
-        js = json.loads(_get("https://api.stlouisfed.org/fred/series/observations?"
-                             + urllib.parse.urlencode({"series_id": series_id, "api_key": key, "file_type": "json"}),
-                             timeout=60, tries=3))
-        s = pd.Series({pd.Timestamp(o["date"]): o["value"] for o in js["observations"]})
-    else:
-        raw = _get(f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}", timeout=90, tries=3)
-        d = pd.read_csv(io.StringIO(raw), index_col=0, parse_dates=True)
-        s = d.iloc[:, 0]
-    s = pd.to_numeric(s, errors="coerce").dropna()
-    return s.to_frame(series_id)
+    """순서: FRED 공식 API(FRED_API_KEY 있을 때) → FRED CSV → 재무부·BLS 대체 출처."""
+    tried = []
+    sources = []
+    if os.environ.get("FRED_API_KEY"):
+        sources.append(("FRED API", lambda: _fred_api(series_id, os.environ["FRED_API_KEY"])))
+    sources.append(("FRED CSV", lambda: _fred_csv(series_id)))
+    if series_id in TREASURY_COL:
+        sources.append(("재무부", lambda: _treasury(series_id)))
+    if series_id in BLS_ID:
+        sources.append(("BLS", lambda: _bls(series_id)))
+    for name, fn in sources:
+        try:
+            s = pd.to_numeric(fn(), errors="coerce").dropna().sort_index()
+            if s.empty:
+                raise ValueError("빈 데이터")
+            if tried:
+                print(f"[안내] {series_id}: {', '.join(tried)} 실패 → {name}에서 받음")
+            return s.to_frame(series_id)
+        except Exception as e:
+            tried.append(f"{name}({type(e).__name__})")
+    raise RuntimeError(" / ".join(tried))
 
 
 def fetch_fear_greed() -> pd.DataFrame:
@@ -109,6 +190,12 @@ def fetch_fear_greed() -> pd.DataFrame:
     s = pd.Series({pd.to_datetime(p["x"], unit="ms").normalize(): float(p["y"]) for p in pts})
     s = s[~s.index.duplicated(keep="last")].sort_index()
     return s.to_frame("FEAR_GREED")
+
+
+def monthly(s: pd.Series) -> pd.Series:
+    """월간 지표를 달력 기준으로 맞춘다. 빠진 달(예: 2025-10 셧다운)은 앞뒤 값으로 메워
+    shift(12)가 정확히 12개월 전을 가리키게 한다."""
+    return s.asfreq("MS").interpolate(limit_area="inside")
 
 
 @dataclass

@@ -10,6 +10,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .data import monthly
+
 TEMPLATE = Path(__file__).with_name("template.html")
 STATIC = Path(__file__).with_name("static")
 KST = timezone(timedelta(hours=9))
@@ -141,7 +143,7 @@ def macro_table(ctx):
         rows.append({"name": ctx.label(n), "value": val, "chg": chg, "date": s.index[-1].strftime("%m-%d")})
     for n in ["CPIAUCSL", "PPIFIS"]:
         if ctx.has(n):
-            s = ctx.level(n)
+            s = monthly(ctx.level(n))
             rows.append({"name": ctx.label(n) + " 전년比", "value": f"{(s.iloc[-1] / s.iloc[-13] - 1) * 100:.1f}%",
                          "chg": f"전월 {(s.iloc[-2] / s.iloc[-14] - 1) * 100:.1f}%", "date": s.index[-1].strftime("%Y-%m")})
     if ctx.has("UNRATE"):

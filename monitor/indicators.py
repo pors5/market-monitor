@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from . import rules as rules_mod
+from .data import monthly
 
 
 def card(title, value, status="", tone="ok", detail="", spark=None):
@@ -19,7 +20,7 @@ def card(title, value, status="", tone="ok", detail="", spark=None):
 
 def cpi_regime(ctx, cfg):
     """최근 3개월 연율과 12개월 상승률 비교. keys: series"""
-    s = ctx.level(cfg.get("series", "CPIAUCSL"))
+    s = monthly(ctx.level(cfg.get("series", "CPIAUCSL")))
     yoy = (s / s.shift(12) - 1) * 100
     ann3 = ((s / s.shift(3)) ** 4 - 1) * 100
     accel = ann3.iloc[-1] > yoy.iloc[-1]
@@ -105,6 +106,10 @@ def compute_all(ctx, cards_cfg: list[dict]) -> list[dict]:
     for c in cards_cfg:
         try:
             out.append(TYPES[c["type"]](ctx, c))
+        except KeyError as e:  # 이번 실행에서 데이터를 못 받은 경우
+            name = str(e).strip("'\"").split(": ")[-1]
+            out.append(card(c.get("title", c["type"]), "-", "데이터 없음", "na",
+                            f"이번 갱신에서 {ctx.label(name)} 데이터를 받지 못했습니다"))
         except Exception as e:  # 한 카드가 실패해도 페이지는 만든다
             out.append(card(c.get("title", c["type"]), "-", "계산 실패", "na", str(e)))
     return out

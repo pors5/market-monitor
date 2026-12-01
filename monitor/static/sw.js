@@ -1,6 +1,6 @@
 // 오프라인 지원: 페이지는 항상 새로 받아 보고(network-first), 안 되면 마지막 저장본을 보여 준다.
 // 차트 라이브러리(Plotly CDN)는 버전이 고정이라 한 번 받으면 저장본을 쓴다(cache-first).
-const CACHE = 'mm-v1';
+const CACHE = 'mm-v2';
 const CORE = ['./', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

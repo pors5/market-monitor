@@ -68,6 +68,7 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 <header>
   <h1>마켓 모니터</h1>
   <p id="stamp"></p>
+  <p id="missing" class="note"></p>
 </header>
 <nav>
   <a href="#s-cards">보조지표</a><a href="#s-overlay">겹쳐보기</a><a href="#s-corr">상관관계</a>
@@ -119,26 +120,27 @@ const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).
 const dark = () => matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light' || document.documentElement.dataset.theme === 'dark';
 const pal = () => dark() ? D.colors.dark : D.colors.light;
 const colorOf = t => pal()[D.products.indexOf(t)] || css('--text2');
-const CFG = {responsive:true, displayModeBar:false};
+// 폰: 차트를 끌어도 확대되지 않고 페이지가 스크롤되게. 값은 탭해서 본다
+const CFG = {responsive:true, displayModeBar:false, scrollZoom:false, doubleClick:false};
 
 function baseLayout(extra){
   const g = css('--grid'), t = css('--text2');
-  const ax = {gridcolor:g, zerolinecolor:css('--line'), linecolor:css('--line'), tickfont:{color:t,size:11}, automargin:true};
+  const ax = {gridcolor:g, zerolinecolor:css('--line'), linecolor:css('--line'), tickfont:{color:t,size:11}, automargin:true, fixedrange:true};
   return Object.assign({
     paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(0,0,0,0)', font:{color:css('--text'),size:12},
-    margin:{l:44,r:12,t:10,b:30}, hovermode:'x unified', legend:{orientation:'h',y:-0.15,font:{size:11}},
+    margin:{l:40,r:8,t:8,b:28}, hovermode:'x unified', dragmode:false, legend:{orientation:'h',y:-0.12,font:{size:10},itemwidth:30},
     xaxis:Object.assign({}, ax), yaxis:Object.assign({}, ax), uirevision:'keep',
     hoverlabel:{bgcolor:css('--surface'), bordercolor:css('--line'), font:{color:css('--text')}}
   }, extra || {});
 }
-const axStyle = () => ({gridcolor:css('--grid'), zerolinecolor:css('--line'), linecolor:css('--line'), tickfont:{color:css('--text2'),size:11}, automargin:true});
+const axStyle = () => ({gridcolor:css('--grid'), zerolinecolor:css('--line'), linecolor:css('--line'), tickfont:{color:css('--text2'),size:11}, automargin:true, fixedrange:true});
 const toneColor = t => css('--' + (t || 'na'));
 const toneIcon = {ok:'●', warn:'▲', hot:'◆', na:'○'};
 
 // ---------- 머리말·알림
 function stamp(){
-  document.getElementById('stamp').textContent = `갱신 ${D.updated} · 가격 기준일 ${D.asof}` + (navigator.onLine ? '' : ' · 오프라인: 마지막 저장본')
-    + (D.missing.length ? ` · 이번에 못 받은 데이터: ${D.missing.join(', ')}` : '');
+  document.getElementById('stamp').textContent = `갱신 ${D.updated} · 가격 기준일 ${D.asof}` + (navigator.onLine ? '' : ' · 오프라인: 마지막 저장본');
+  document.getElementById('missing').textContent = D.missing.length ? `⚠ 이번에 못 받은 데이터: ${D.missing.join(', ')}` : '';
 }
 stamp(); addEventListener('online', stamp); addEventListener('offline', stamp);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -264,8 +266,8 @@ function drawTech(){
   const d = D.tech[tt.value], ax = axStyle(), c = colorOf(tt.value);
   const L = (y, name, color, extra) => Object.assign({x:d.dates, y, name, type:'scatter', mode:'lines', line:{width:1.5, color}, hovertemplate:'%{y:.2f}'}, extra || {});
   Plotly.react('tech', [
-    L(d.bbU, '볼린저 상단', css('--muted'), {line:{width:1, dash:'dot', color:css('--muted')}, yaxis:'y'}),
-    L(d.bbL, '볼린저 하단', css('--muted'), {line:{width:1, dash:'dot', color:css('--muted')}, yaxis:'y'}),
+    L(d.bbU, '볼린저 상단', css('--muted'), {line:{width:1, dash:'dot', color:css('--muted')}, yaxis:'y', hoverinfo:'skip'}),
+    L(d.bbL, '볼린저 하단', css('--muted'), {line:{width:1, dash:'dot', color:css('--muted')}, yaxis:'y', hoverinfo:'skip', showlegend:false}),
     L(d.close, tt.value, c, {line:{width:2, color:c}, yaxis:'y'}),
     L(d.ma50, '50일선', pal()[6], {yaxis:'y'}), L(d.ma200, '200일선', pal()[7], {yaxis:'y'}),
     L(d.rsi, 'RSI', css('--accent'), {yaxis:'y2', hovertemplate:'%{y:.0f}'}),

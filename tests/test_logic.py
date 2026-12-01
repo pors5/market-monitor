@@ -128,5 +128,14 @@ def test_report_builds_with_missing_data(tmp_path):
 
 
 def test_compute_all_survives_bad_card():
-    out = indicators.compute_all(make_ctx([1, 2]), [{"type": "rolling_corr", "title": "x", "a": "IDX", "b": "MISSING"}])
-    assert out[0]["status"] == "계산 실패"
+    out = indicators.compute_all(make_ctx([1, 2]), [{"type": "rolling_corr", "title": "x", "a": "IDX", "b": "MISSING"},
+                                                    {"type": "cpi_regime", "title": "y"}])
+    assert out[0]["status"] == "데이터 없음" and "MISSING" in out[0]["detail"]
+    assert out[1]["status"] == "데이터 없음"
+
+
+def test_monthly_fills_missing_month_for_yoy():
+    from monitor.data import monthly
+    idx = pd.date_range("2024-01-01", periods=24, freq="MS").delete(21)  # 한 달 빠짐
+    s = monthly(pd.Series(range(23), index=idx, dtype=float))
+    assert len(s) == 24 and s.index[-13] == pd.Timestamp("2023-12-01") + pd.DateOffset(months=12)
