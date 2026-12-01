@@ -148,6 +148,7 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
     <span><i style="background:var(--na)"></i>회색: 신호 없음, 정해 둔 비중대로</span></div>
   <ul class="sum" id="summary"></ul>
   <div class="jgrid" id="judge"></div>
+  <details class="ref" style="margin-top:10px"><summary>지표별로 판정에 어떤 영향이 있나 (전체 목록)</summary><div id="impact"></div></details>
 </section>
 
 <section id="s-cards"><h2>나만의 보조지표</h2><p class="sub">카드마다 '무엇을 보나'와 '지금 뜻'을 적었습니다. 아래 칩은 이 지표가 어느 상품 쪽으로 기우는지(▲ 늘림 쪽, ▼ 줄임 쪽)입니다.</p>
@@ -695,6 +696,7 @@ function analogTxt(a){
 function drawJudge(){
   const J = D.judge;
   if (!J){ document.getElementById('judge').innerHTML = '<p class="note">판단을 계산하지 못했습니다.</p>'; return; }
+  document.getElementById('impact').innerHTML = impactTable();
   document.getElementById('summary').innerHTML = J.summary.map(s => `<li>${esc(s)}</li>`).join('');
   const REFG = ['ta', 'rel', 'trend'];  // 판정에 안 쓰는 묶음 (칩은 참고에만)
   document.getElementById('judge').innerHTML = J.combine.rows.map(r => {
@@ -750,6 +752,33 @@ function drawTFcards(){
   box.querySelectorAll('.tfc').forEach(el => el.onclick = e => { if (e.target.closest('details')) return; CH.tf = el.dataset.tf; lwButtons(); drawLW(); drawTFcards(); });
 }
 
+// ---------- 지표별 판정 영향 (한 곳에서 관리: 대시보드 접힌 칸과 규칙·근거 탭이 같이 쓴다)
+// lv: big = 판정 색을 바꿈, tag = 꼬리표·문장만, none = 영향 없음
+const IMPACT = [
+  ['공포탐욕지수', 'big', '25 미만(극단적 공포) → SPY·QQQ·SCHD 근거 점수 +1, 대기자금 \'일부 쓰는 쪽\'. 75 초과이면서 SPY RSI 70 이상(과열) → 주식형 −1, 2배 \'추격 자제\', 대기자금 \'아껴 둠\'. 25~75는 영향 없음.'],
+  ['VIX', 'big', '30 초과면 공포탐욕 25 미만과 같은 \'극단적 공포\'(+1). 35 초과이면서 주식·채권 상관이 마이너스면 TLT 판정 근거에 문장 추가(색은 그대로).'],
+  ['물가 (CPI 1년 상승률)', 'big', '4% 초과, 또는 6개월 전보다 높으면 주식형·2배 근거 점수 −1 (물가·금리 점수).'],
+  ['10년 국채금리', 'big', '6개월 동안 0.5%p 넘게 내렸으면 주식형·2배 근거 점수 +1 (물가·금리 점수). 오르는 쪽은 영향 없음.'],
+  ['주식·채권 60일 상관 (SPY–TLT)', 'big', 'TLT 판정을 정함: −0.3 미만 초록(방어용 보유 의미 큼), 0 초과 노랑(방어용으론 약함), 그 사이 회색. 0 초과면 대기자금 근거에 \'방어는 현금이 나음\' 추가.'],
+  ['하락 단계 (고점 대비 하락률)', 'big', 'SPY −10% 이상 → SSO \'규칙상 투입 단계\', QQQ −10% 이상 → QLD \'규칙상 투입 단계\', 어느 쪽이든 대기자금 \'쓰는 쪽\'. (내가 정한 규칙)'],
+  ['200일 이동평균', 'tag', '아래면 \'낙폭 위험 큼\' 꼬리표(색은 그대로). QQQ가 200일선보다 10% 넘게 아래면 극단적 공포여도 QQQ의 +1을 주지 않음(이건 색을 바꿀 수 있음).'],
+  ['기술적 분석 점수 (월·주·일봉)', 'tag', '−2.5 이하면 \'낙폭 위험 큼\' 꼬리표만. 수익 쪽 판정(색)에는 영향 없음.'],
+  ['변동성 (최근 20일)', 'tag', '2배 상품에만: 기초지수가 200일선 아래 + 변동성 높음(SSO 30%, QLD 35% 초과)이면 \'흔들림 손실 큼\' 꼬리표. 정배열 + 25% 미만이면 \'2배에 좋은 조건\'.'],
+  ['RSI', 'none', '단독으로는 영향 없음(사용자 결정). 공포탐욕 75 초과와 겹칠 때의 과열 조건에만 쓰임.'],
+  ['물가 국면 (가속·둔화)', 'none', '영향 없음. 판정에는 물가 \'수준과 방향\'을 씀.'],
+  ['공포 종합 (VIX·하이일드·공포탐욕 z점수)', 'none', '영향 없음(카드 표시). 카드의 칩은 공포·과열 묶음의 기울기를 보여 줌.'],
+  ['레버리지 효율', 'none', '영향 없음(카드 표시).'],
+  ['비율 차트·상대강도', 'none', '영향 없음. QQQ/SPY 흐름은 \'참고\' 칸에만.'],
+  ['과거 비슷한 날', 'none', '영향 없음. \'참고\' 칸에만.'],
+  ['채널·쐐기·삼각형·지지저항·다이버전스·MACD·볼린저·골든크로스', 'none', '직접 영향 없음. 기술적 분석 점수의 재료로만 들어가 \'낙폭 위험\' 꼬리표에 간접 반영.'],
+  ['장단기 금리차·기준금리·달러인덱스·유가·원달러·하이일드 스프레드', 'none', '영향 없음(거시지표 표·상관관계 화면에서 보기만).'],
+];
+const IMPACT_LV = {big: ['판정 색을 바꿈', 'p'], tag: ['꼬리표·문장만', ''], none: ['영향 없음', 'n']};
+function impactTable(){
+  return `<div class="tbl"><table><tr><th>지표</th><th>영향</th><th>어떻게</th></tr>
+    ${IMPACT.map(([n, lv, how]) => `<tr><td><b>${n}</b></td><td><span class="chip ${IMPACT_LV[lv][1]}">${IMPACT_LV[lv][0]}</span></td><td>${how}</td></tr>`).join('')}</table></div>`;
+}
+
 // ---------- 규칙·근거 탭
 const DOC = {t: 'SPY'};
 function sigTable(t){
@@ -781,6 +810,11 @@ function drawDoc(){
   const box = document.getElementById('doc');
   box.className = 'doc';
   box.innerHTML = `
+<section><h2>지표별 판정 영향 한눈에</h2>
+<p>'판정 색을 바꿈'은 오늘의 판단의 초록·노랑·회색을 직접 바꾸는 것, '꼬리표·문장만'은 색은 그대로 두고 '낙폭 위험 큼' 같은 꼬리표나 근거 문장만 더하는 것입니다.</p>
+${impactTable()}
+</section>
+
 <section><h2>이 앱이 판단하는 방법</h2>
 <p>판정은 <b>과거 자료로 효과가 확인된 신호만</b> 씁니다. 많이 알려진 지표라도 우리 상품의 과거 자료에서 차이가 작거나 반대로 나온 것은 참고로만 보여 줍니다. 모든 숫자는 1999년(상품마다 상장 이후)부터 지금까지 자료로 실행할 때마다 다시 계산합니다.</p>
 <h3>판정에 쓰는 것</h3>
