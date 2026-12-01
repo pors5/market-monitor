@@ -118,6 +118,9 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 .ref{margin-top:8px;padding:6px 10px;border-radius:8px;border:1px dashed var(--line)}
 .ref summary{color:var(--muted);font-size:12px;font-weight:700;margin:0}
 .ref li{color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--text2);margin:0 0 10px;padding:6px 10px;border:1px solid var(--line);border-radius:8px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
 </style>
 </head>
 <body>
@@ -139,11 +142,20 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 <section id="s-judge">
   <h2>오늘의 판단</h2>
   <p class="sub">초록 칸 <b>판정 근거</b>는 과거 자료로 효과가 확인된 것만, 접힌 칸 <b>참고</b>는 판정에 영향이 없는 정보입니다. 주식형 근거 점수 = 극단적 공포 +1, 물가·금리 ±1, 과열 −1 (+2 분할 매수 우위(강) · +1 분할 매수 우위 · 0 평소대로 · −1 보수적으로 · −2 추격 매수 자제). 투자 권유가 아니라 정해 둔 규칙과 과거 통계의 요약입니다.</p>
+  <div class="legend"><b>색 뜻</b>
+    <span><i style="background:var(--ok)"></i>초록: 늘리거나 쓰는 쪽</span>
+    <span><i style="background:var(--warn)"></i>노랑: 조심 (더 사는 건 천천히 · TLT는 방어 약함) — 팔라는 뜻 아님</span>
+    <span><i style="background:var(--na)"></i>회색: 신호 없음, 정해 둔 비중대로</span></div>
   <ul class="sum" id="summary"></ul>
   <div class="jgrid" id="judge"></div>
 </section>
 
-<section id="s-cards"><h2>나만의 보조지표</h2><p class="sub">카드마다 '무엇을 보나'와 '지금 뜻'을 적었습니다. 아래 칩은 이 지표가 어느 상품 쪽으로 기우는지(▲ 늘림 쪽, ▼ 줄임 쪽)입니다.</p><div class="cards" id="cards"></div></section>
+<section id="s-cards"><h2>나만의 보조지표</h2><p class="sub">카드마다 '무엇을 보나'와 '지금 뜻'을 적었습니다. 아래 칩은 이 지표가 어느 상품 쪽으로 기우는지(▲ 늘림 쪽, ▼ 줄임 쪽)입니다.</p>
+  <div class="legend"><b>색 뜻 (지표 상태일 뿐, 사고팔라는 뜻 아님)</b>
+    <span><i style="background:var(--ok)"></i>● 초록: 보통·양호</span>
+    <span><i style="background:var(--warn)"></i>▲ 노랑: 평소와 다름, 주의</span>
+    <span><i style="background:var(--hot)"></i>◆ 빨강: 극단적</span>
+    <span><i style="background:var(--na)"></i>○ 회색: 자료 없음·중립</span></div><div class="cards" id="cards"></div></section>
 
 <section id="s-fg">
   <h2>공포탐욕지수</h2><p class="sub">0 극단적 공포 ~ 100 극단적 탐욕. CNN 값. 아래 범례의 '직접 계산'을 누르면 시장 데이터로 계산한 값을 겹쳐 봅니다.</p>
