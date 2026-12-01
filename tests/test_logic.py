@@ -258,3 +258,21 @@ def test_tf_score_series_matches_live_analysis():
     hist = T.tf_score_series(d, "D")
     bias = (live["pattern"] or {}).get("bias", 0)
     assert hist.iloc[-1] == pytest.approx(live["score"] - bias)
+
+
+def test_verdict_history_codes():
+    from monitor import signals as S
+    n = 600
+    rng = np.random.default_rng(5)
+    spy = ser(100 * np.cumprod(1 + rng.normal(0.0004, 0.01, n)), "2010-01-01")
+    tlt = ser(100 * np.cumprod(1 + rng.normal(0.0001, 0.006, n)), "2010-01-01")
+    vix = ser(np.r_[np.full(300, 18.0), np.full(300, 35.0)], "2010-01-01")   # 뒤 절반은 공포
+    ctx = Ctx(prices=pd.DataFrame({"SPY": spy, "TLT": tlt, "VIX": vix}), fred={}, rules=RULES)
+    m = S.market_frame(ctx)
+    fr = {t: S.product_frame(ctx, t, m) for t in ("SPY", "TLT")}
+    S.REPORT = S.signal_report(ctx, fr)
+    v = S.verdict_history(fr, m, start="2010-01-01")
+    code = v["prod"]["SPY"]["code"]
+    assert len(code) == n and set(code) <= set("gny-")
+    assert code[-1] == "g" and code[100] == "n"   # 공포 구간은 초록, 평소는 회색 (물가·금리 자료 없음 → 0)
+    assert v["prod"]["SPY"]["dca"]["months"] > 20

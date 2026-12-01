@@ -669,5 +669,66 @@ def build_all(ctx, ta_today: dict | None) -> tuple[dict, dict, pd.DataFrame]:
     an = analogs(frames)
     comb = combine(groups, frames, m, an, ta_today)
     view = [{**{k: v for k, v in g.items() if k != "hist"}, "tilt": {t: int(s.iloc[-1]) for t, s in g["hist"].items()}} for g in groups]
+    tier = ctx.rules.get("tiers", [{"drawdown": 0.10}])[0]["drawdown"] if ctx.rules else 0.10
     return {"groups": view, "combine": comb, "signals": REPORT, "walk": walkforward_report(frames),
+            "vhist": verdict_history(frames, m, tier),
             "summary": market_summary(m, frames, groups, comb)}, frames, m
+
+
+# ---------- 판정 기록: 과거 매일 같은 규칙을 적용했다면 어떤 판정이었나
+TONE_CODE = {"buy": "g", "hold": "n", "caution": "y"}
+
+
+def verdict_history(frames: dict, m: pd.DataFrame, tier: float = 0.10, start: str = "2003-01-01") -> dict:
+    """상품별 일별 판정 색(g 초록 / n 회색 / y 노랑 / - 자료 없음)과 그 기록의 성적.
+    오늘의 판단과 같은 규칙. 단 기술적 분석 꼬리표는 빼고, 그날까지의 자료만 쓴다."""
+    idx = m.index[m.index >= start]
+    mm = m.reindex(idx)
+    fear, greed = mm.fear.fillna(False), mm.greed.fillna(False)
+    mac = mm.macro.fillna(0).astype(int)
+    out = {"dates": [d.strftime("%Y-%m-%d") for d in idx], "prod": {}}
+    for t in PRODUCTS:
+        if t not in frames:
+            continue
+        f = frames[t].reindex(idx)
+        if t in ("SPY", "QQQ", "SCHD"):
+            deep = (f.dist200 < -0.10) if t == "QQQ" else pd.Series(False, index=idx)
+            sc = ((fear & ~deep).astype(int) + mac - greed.astype(int)).clip(-2, 2)
+            code = np.where(sc >= 1, "g", np.where(sc <= -1, "y", "n"))
+        elif t == "TLT":
+            sc = None
+            code = np.where(mm.sbc < -0.3, "g", np.where(mm.sbc > 0, "y", "n"))
+        else:
+            sc = None
+            code = np.where(f.dd <= -tier, "g", np.where(greed, "y", "n"))
+        code = pd.Series(code, index=idx).where(f.close.notna(), "-")
+        valid = code != "-"
+        c = f.close
+        st = {}
+        for k in ("g", "n", "y"):
+            s = stats(frames[t].close, (code == k).reindex(frames[t].index).fillna(False))
+            st[k] = {"share": round(float((code[valid] == k).mean() * 100)), "s": s}
+        v = code[valid]
+        runs = (v != v.shift()).cumsum()
+        rl = v.groupby(runs).size()
+        years = max((v.index[-1] - v.index[0]).days / 365.25, 0.1)
+        # 적립식 비교: 매달 말 1씩 넣는다. 기본은 매달 1 전부 매수, 판정을 따르면 초록 1.5 · 회색 1 · 노랑 0.5 (남은 돈은 현금으로 들고 있다가 초록에 씀)
+        dca = None
+        if t != "TLT":
+            me = c[valid].resample("ME").last().dropna()
+            cm = code[valid].resample("ME").last().reindex(me.index)
+            u_base = u_rule = cash = 0.0
+            for d, p in me.items():
+                u_base += 1 / p
+                cash += 1
+                spend = min(cash, {"g": 1.5, "n": 1.0, "y": 0.5}.get(cm[d], 1.0))
+                u_rule += spend / p
+                cash -= spend
+            n = len(me)
+            last = me.iloc[-1]
+            dca = {"months": n, "base": round(u_base * last / n, 2), "rule": round((u_rule * last + cash) / n, 2),
+                   "cash": round(cash / n * 100, 1), "from": me.index[0].strftime("%Y-%m")}
+        out["prod"][t] = {"code": "".join(code.values), "stats": st, "changes": round(float((v != v.shift()).sum() - 1) / years, 1),
+                          "run_med": int(rl.median()), "run_mean": int(round(rl.mean())), "dca": dca,
+                          "score": [None if pd.isna(x) else int(x) for x in sc] if sc is not None else None}
+    return out

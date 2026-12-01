@@ -134,7 +134,7 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 
 <div class="tab" id="tab-dash">
 <nav>
-  <a href="#s-judge">오늘의 판단</a><a href="#s-cards">보조지표</a><a href="#s-fg">공포탐욕</a><a href="#s-ratio">비율</a><a href="#s-overlay">겹쳐보기</a>
+  <a href="#s-judge">오늘의 판단</a><a href="#s-hist">판정 기록</a><a href="#s-cards">보조지표</a><a href="#s-fg">공포탐욕</a><a href="#s-ratio">비율</a><a href="#s-overlay">겹쳐보기</a>
   <a href="#s-corr">상관관계</a><a href="#s-heat">히트맵</a><a href="#s-rules">하락 단계</a><a href="#s-macro">거시</a>
 </nav>
 <div id="msgs"></div>
@@ -149,6 +149,17 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
   <ul class="sum" id="summary"></ul>
   <div class="jgrid" id="judge"></div>
   <details class="ref" style="margin-top:10px"><summary>지표별로 판정에 어떤 영향이 있나 (전체 목록)</summary><div id="impact"></div></details>
+</section>
+
+<section id="s-hist">
+  <h2>판정 기록</h2>
+  <p class="sub">오늘의 판단과 같은 규칙을 과거 매일에 적용한 색입니다(그날까지의 자료만 사용, 기술적 분석 꼬리표는 제외). 아래 막대는 달마다 색이 차지한 비율이라, 판정이 자주 바뀌어도 그 달의 큰 흐름을 볼 수 있습니다.</p>
+  <div class="ctrl" id="vh-t"></div>
+  <div class="ctrl" id="vh-p"></div>
+  <div id="vh-now"></div>
+  <div class="chart" id="vh-chart" style="height:300px"></div>
+  <div class="chart" id="vh-month" style="height:200px"></div>
+  <div id="vh-stat"></div>
 </section>
 
 <section id="s-cards"><h2>나만의 보조지표</h2><p class="sub">카드마다 '무엇을 보나'와 '지금 뜻'을 적었습니다. 아래 칩은 이 지표가 어느 상품 쪽으로 기우는지(▲ 늘림 쪽, ▼ 줄임 쪽)입니다.</p>
@@ -752,6 +763,59 @@ function drawTFcards(){
   box.querySelectorAll('.tfc').forEach(el => el.onclick = e => { if (e.target.closest('details')) return; CH.tf = el.dataset.tf; lwButtons(); drawLW(); drawTFcards(); });
 }
 
+// ---------- 판정 기록
+const VH = {t: 'SPY', p: '3Y'};
+const VCOL = () => ({g: css('--ok'), n: css('--na'), y: css('--warn')});
+const VNAME = {g: '초록', n: '회색', y: '노랑'};
+function mixLabel(g, n, y){
+  return g >= 60 ? '매수 쪽 우세' : y >= 60 ? '조심 쪽 우세' : n >= 60 ? '신호 없음 우세' : '혼재 (지켜보기)';
+}
+function drawHist(){
+  const V = D.judge && D.judge.vhist;
+  if (!V) return;
+  buttons(document.getElementById('vh-t'), Object.keys(V.prod).map(t => [t, t]), 't', VH, drawHist);
+  buttons(document.getElementById('vh-p'), [['1Y', '1Y'], ['3Y', '3Y'], ['10Y', '10Y'], ['전체', 'ALL']], 'p', VH, drawHist);
+  const P = V.prod[VH.t], code = P.code, dates = V.dates, n = dates.length;
+  const yrs = {'1Y': 1, '3Y': 3, '10Y': 10}[VH.p];
+  let st = 0;
+  if (yrs){ const d = new Date(dates[n - 1]); d.setFullYear(d.getFullYear() - yrs); const k = d.toISOString().slice(0, 10); st = Math.max(0, dates.findIndex(x => x >= k)); }
+  while (st < n && code[st] === '-') st++;
+  const px = new Map(D.overlay.dates.map((d, i) => [d, D.overlay.series[VH.t][i]]));
+  const x = dates.slice(st), cs = code.slice(st).split('');
+  const col = VCOL();
+  const z = [cs.map(c => c === 'g' ? 1 : c === 'y' ? -1 : c === 'n' ? 0 : null)];
+  const txt = [cs.map((c, i) => `${x[i]} ${VNAME[c] || '-'}${P.score ? ' (근거 점수 ' + (P.score[st + i] > 0 ? '+' : '') + P.score[st + i] + ')' : ''}`)];
+  Plotly.react('vh-chart', [
+    {x, y: x.map(d => px.get(d) ?? null), type: 'scatter', mode: 'lines', name: VH.t, line: {width: 1.6, color: css('--text')}, hovertemplate: '%{y:.2f}<extra></extra>', yaxis: 'y'},
+    {x, y: ['판정'], z, text: txt, type: 'heatmap', zmin: -1, zmax: 1, showscale: false, yaxis: 'y2', hovertemplate: '%{text}<extra></extra>',
+     colorscale: [[0, col.y], [0.333, col.y], [0.334, col.n], [0.666, col.n], [0.667, col.g], [1, col.g]]}],
+    baseLayout({showlegend: false, hovermode: 'x', yaxis: Object.assign(axStyle(), {type: 'log', domain: [0.2, 1]}),
+      yaxis2: Object.assign(axStyle(), {domain: [0, 0.14], showticklabels: false})}), CFG);
+  // 달별 색 비율
+  const mon = new Map();
+  cs.forEach((c, i) => { if (c === '-') return; const k = x[i].slice(0, 7); if (!mon.has(k)) mon.set(k, {g: 0, n: 0, y: 0}); mon.get(k)[c]++; });
+  const ks = [...mon.keys()], pct = k => { const o = mon.get(k), t = o.g + o.n + o.y; return {g: o.g / t * 100, n: o.n / t * 100, y: o.y / t * 100}; };
+  const mk = c => ({x: ks, y: ks.map(k => pct(k)[c]), type: 'bar', name: VNAME[c], marker: {color: col[c]},
+    text: ks.map(k => { const q = pct(k); return mixLabel(q.g, q.n, q.y); }), hovertemplate: `%{x} ${VNAME[c]} %{y:.0f}%<br>%{text}<extra></extra>`});
+  Plotly.react('vh-month', [mk('g'), mk('n'), mk('y')], baseLayout({barmode: 'stack', bargap: 0.1, showlegend: false,
+    yaxis: Object.assign(axStyle(), {range: [0, 100], ticksuffix: '%'})}), CFG);
+  // 이번 달·최근 석 달 요약
+  const last = ks.slice(-3).map(k => { const q = pct(k); return `${k}: 초록 ${q.g.toFixed(0)}% · 회색 ${q.n.toFixed(0)}% · 노랑 ${q.y.toFixed(0)}% → <b>${mixLabel(q.g, q.n, q.y)}</b>`; });
+  document.getElementById('vh-now').innerHTML = `<div class="stat">${last.reverse().join('<br>')}<br><span class="note">한 색이 60% 넘으면 그 쪽 우세, 아니면 혼재. 이번 달은 아직 진행 중입니다.</span></div>`;
+  // 색별 성적, 바뀌는 빈도, 적립식 비교
+  const S = P.stats, row = k => { const s = S[k].s; return `<tr><td><span class="vb ${k === 'g' ? 'buy' : k === 'y' ? 'caution' : 'hold'}">${VNAME[k]}</span></td><td class="r">${S[k].share}%</td>
+    <td class="r">${s && s['63'] ? sgn(s['63'].mean) + '% · ' + s['63'].win + '%' : '-'}</td><td class="r">${s && s['252'] ? sgn(s['252'].mean) + '% · ' + s['252'].win + '%' : '-'}</td><td class="r">${s && s.worst ? s.worst.med + '%' : '-'}</td></tr>`; };
+  const dca = P.dca;
+  document.getElementById('vh-stat').innerHTML = `
+    <div class="tbl"><table><tr><th>색</th><th class="r">날 비율</th><th class="r">3개월 뒤<br><span class="note">평균 · 오른 비율</span></th><th class="r">12개월 뒤</th><th class="r">3개월 중 최악<br><span class="note">중앙값</span></th></tr>${['g', 'n', 'y'].map(row).join('')}</table></div>
+    <p class="note">${VH.t === 'TLT' ? 'TLT의 색은 수익이 아니라 \'주식이 빠질 때 막아 줄지\' 판정이라 위 수익 차이는 참고만 하세요.' : '초록 > 회색 > 노랑 순서로 이후 성과가 좋으면 색이 뜻대로 움직인 것입니다. 규칙 기준을 같은 자료로 정했으므로 실제보다 좋게 보일 수 있습니다.'}</p>
+    <div class="stat">판정은 1년에 평균 <b>${P.changes}번</b> 바뀌었고, 한 색이 이어진 기간은 보통 <b>${P.run_med}거래일</b>(평균 ${P.run_mean}거래일)입니다. 하루하루 색보다 달별 막대를 보는 편이 덜 헷갈립니다.</div>
+    ${dca ? `<div class="stat"><b>적립식으로 따랐다면</b> (${dca.from}부터 ${dca.months}달, 매달 말 1씩 넣음)<br>
+      그냥 매달 같은 금액 매수: 넣은 돈의 <b>${dca.base}배</b><br>
+      판정대로 금액 조절 (초록 1.5 · 회색 1 · 노랑 0.5, 남은 돈은 현금으로 두었다가 초록에 사용): <b>${dca.rule}배</b> (끝에 남은 현금 ${dca.cash}%)<br>
+      <span class="note">${dca.rule >= dca.base ? '판정대로 조절한 쪽이 나았습니다.' : '판정대로 조절한 쪽이 오히려 적었습니다. 노랑일 때도 이후 수익이 대체로 플러스라, 덜 산 만큼 손해였기 때문입니다. 판정은 \'더 살지 말지\'를 정하는 데 쓰고, 정해 둔 적립은 그대로 하는 편이 나았다는 뜻입니다.'}</span></div>` : ''}`;
+}
+
 // ---------- 지표별 판정 영향 (한 곳에서 관리: 대시보드 접힌 칸과 규칙·근거 탭이 같이 쓴다)
 // lv: big = 판정 색을 바꿈, tag = 꼬리표·문장만, none = 영향 없음
 const IMPACT = [
@@ -914,7 +978,7 @@ cw.value = '120';
 
 function drawAll(){
   drawJudge(); drawCards(); drawFG(); drawOverlay(); drawCorr(); drawHeat(); drawRatios(); drawRules(); drawMacro();
-  drawTA(); lwButtons(); drawLW(); drawDoc();
+  drawTA(); lwButtons(); drawLW(); drawDoc(); drawHist();
   buttons(document.getElementById('ov-period'), PERIODS.map(p => [p[0], p[0]]), 'period', OV, drawOverlay);
   buttons(document.getElementById('ov-cur'), [['원화', 'KRW'], ['달러', 'USD']], 'cur', OV, drawOverlay);
   buttons(document.getElementById('hp'), Object.keys(D.heat.periods).map(k => [k, k]), 'p', HP, drawHeat);
