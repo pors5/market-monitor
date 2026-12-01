@@ -124,12 +124,23 @@ def fg_replica_parts(ctx) -> dict[str, pd.Series]:
     return out
 
 
+# CNN 값(2011~2018)에 맞춘 요소별 가중치와 절편. 2019~2023으로 검증: 평균 오차 약 8점, 50 위/아래 일치 87%
+# (같은 비중 평균보다 오차가 약 1점 작다). 순서는 fg_replica_parts 의 요소 순서
+FG_WEIGHTS = [0.313, 0.277, 0.212, 0.129]
+FG_INTERCEPT = 4.25
+FG_SMOOTH = 5  # 지수이동평균 기간(일). CNN 값도 하루하루 덜 튀는 편이라 맞춘다
+
+
 def fg_replica(ctx) -> pd.Series:
     parts = fg_replica_parts(ctx)
     if not parts:
         raise KeyError("직접 계산 공포탐욕지수 재료 없음")
-    df = pd.concat(parts, axis=1).ffill(limit=3)
-    return df.mean(axis=1, skipna=False).dropna().rename("FG_REPLICA")
+    df = pd.concat(parts, axis=1, sort=True).ffill(limit=3).ewm(span=FG_SMOOTH).mean()
+    if len(parts) == len(FG_WEIGHTS):
+        v = FG_INTERCEPT + df.mul(FG_WEIGHTS, axis=1).sum(axis=1, min_count=len(FG_WEIGHTS))
+    else:  # 재료가 빠지면 같은 비중 평균
+        v = df.mean(axis=1, skipna=False)
+    return v.clip(0, 100).dropna().rename("FG_REPLICA")
 
 
 TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite]}

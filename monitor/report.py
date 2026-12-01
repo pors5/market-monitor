@@ -173,16 +173,19 @@ def fg_data(ctx) -> dict | None:
     # 그래프: 날짜 합집합. CNN이 빈 구간은 null 이라 선이 끊긴다
     idx = cnn.index.union(rep.index)
     rnd = lambda x: [None if pd.isna(v) else round(float(v), 1) for v in x]
-    corr = None
-    both = pd.concat([cnn, rep], axis=1).dropna()
+    corr = mae = side = None
+    both = pd.concat([cnn, rep], axis=1, sort=True).dropna()
     if len(both) > 250:
-        corr = round(float(both.iloc[:, 0].corr(both.iloc[:, 1])), 2)
+        c, r = both.iloc[:, 0], both.iloc[:, 1]
+        corr = round(float(c.corr(r)), 2)
+        mae = round(float((c - r).abs().mean()), 1)
+        side = round(float(((c < 50) == (r < 50)).mean() * 100))
     return {
         "score": round(float(s.iloc[-1]), 1), "rating": name, "tone": tone, "date": last.strftime("%Y-%m-%d"),
         "source": "CNN" if fresh else "직접 계산",
         "prev": round(float(s.iloc[-2]), 1) if len(s) > 1 else None,
         "week": ago(7), "month": ago(30), "year": ago(365),
-        "parts": parts, "corr": corr,
+        "parts": parts, "corr": corr, "mae": mae, "side": side,
         "cnnRange": [cnn.index[0].strftime("%Y-%m"), cnn.index[-1].strftime("%Y-%m")] if has_cnn else None,
         "dates": [d.strftime("%Y-%m-%d") for d in idx],
         "cnn": rnd(cnn.reindex(idx)) if has_cnn else [],
