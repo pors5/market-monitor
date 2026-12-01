@@ -121,6 +121,8 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--text2);margin:0 0 10px;padding:6px 10px;border:1px solid var(--line);border-radius:8px}
 .legend span{display:inline-flex;align-items:center;gap:5px}
 .legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.tbl.fit table{min-width:0}
+.tbl.fit td{font-size:12px}
 </style>
 </head>
 <body>
@@ -810,10 +812,25 @@ function drawHist(){
     <div class="tbl"><table><tr><th>색</th><th class="r">날 비율</th><th class="r">3개월 뒤<br><span class="note">평균 · 오른 비율</span></th><th class="r">12개월 뒤</th><th class="r">3개월 중 최악<br><span class="note">중앙값</span></th></tr>${['g', 'n', 'y'].map(row).join('')}</table></div>
     <p class="note">${VH.t === 'TLT' ? 'TLT의 색은 수익이 아니라 \'주식이 빠질 때 막아 줄지\' 판정이라 위 수익 차이는 참고만 하세요.' : '초록 > 회색 > 노랑 순서로 이후 성과가 좋으면 색이 뜻대로 움직인 것입니다. 규칙 기준을 같은 자료로 정했으므로 실제보다 좋게 보일 수 있습니다.'}</p>
     <div class="stat">판정은 1년에 평균 <b>${P.changes}번</b> 바뀌었고, 한 색이 이어진 기간은 보통 <b>${P.run_med}거래일</b>(평균 ${P.run_mean}거래일)입니다. 하루하루 색보다 달별 막대를 보는 편이 덜 헷갈립니다.</div>
-    ${dca ? `<div class="stat"><b>적립식으로 따랐다면</b> (${dca.from}부터 ${dca.months}달, 매달 말 1씩 넣음)<br>
-      그냥 매달 같은 금액 매수: 넣은 돈의 <b>${dca.base}배</b><br>
-      판정대로 금액 조절 (초록 1.5 · 회색 1 · 노랑 0.5, 남은 돈은 현금으로 두었다가 초록에 사용): <b>${dca.rule}배</b> (끝에 남은 현금 ${dca.cash}%)<br>
-      <span class="note">${dca.rule >= dca.base ? '판정대로 조절한 쪽이 나았습니다.' : '판정대로 조절한 쪽이 오히려 적었습니다. 노랑일 때도 이후 수익이 대체로 플러스라, 덜 산 만큼 손해였기 때문입니다. 판정은 \'더 살지 말지\'를 정하는 데 쓰고, 정해 둔 적립은 그대로 하는 편이 나았다는 뜻입니다.'}</span></div>` : ''}`;
+    ${dcaTable(VH.t)}`;
+}
+
+function dcaTable(t){
+  const B = D.judge && D.judge.dca, x = B && B.prod[t];
+  if (!x) return t === 'TLT' ? '<p class="note">TLT는 방어 판정이라 적립식 검증을 하지 않습니다.</p>' : '';
+  const f = x.full, w = x.win;
+  const cmp = {B: ['A', w.B], C: ['A', w.C], D: ['D0', w.D]};
+  const rows = B.strats.map(s => { const r = f[s.id], c = cmp[s.id];
+    const better = c ? r.mult > f[c[0]].mult : null;
+    return `<tr><td><b>${s.name}</b><br><span class="note">${s.how}</span></td><td class="r ${better === true ? 'up' : better === false ? 'dn' : ''}">${r.mult}배</td><td class="r">${sgn(r.irr)}%</td>
+      <td class="r">${c ? `<b>${c[1]}%</b><br><span class="note">vs ${c[0] === 'A' ? '단순 적립' : '여윳돈 바로'}</span>` : '<span class="note">기준</span>'}</td></tr>`; }).join('');
+  const anyWin = ['B', 'C', 'D'].some(k => w[k] > 55);
+  return `<h3 style="font-size:15px;margin:14px 0 4px">판정대로 했다면: 적립식 검증</h3>
+    <p class="note">${x.from}부터 ${x.months}달, 매달 말 실행. 사지 않고 남긴 돈은 ${B.rate} 이자를 받는다고 계산. '5년 구간'은 시작 달을 한 달씩 옮기며 자른 ${x.windows}개 구간 중 비교 대상보다 많이 남긴 비율입니다(50%보다 높아야 판정을 따른 보람이 있는 것).</p>
+    <div class="tbl fit"><table><tr><th>방식</th><th class="r">넣은 돈<br>대비</th><th class="r">연<br>수익률</th><th class="r">5년 구간<br>이긴 비율</th></tr>${rows}</table></div>
+    <div class="stat">${anyWin ? '일부 방식이 단순 적립보다 자주 나았습니다. 표의 이긴 비율을 보고 판단하세요.'
+      : '<b>판정을 따라 매수 시점·금액을 바꾼 방식은 단순 적립을 이기지 못했습니다.</b> 전체 기간 결과가 비슷하거나 낮았고, 5년 구간으로 잘라 봐도 이긴 경우가 절반이 안 됩니다. 초록은 드물고(약 15%) 짧게 끝나는 반면, 노랑일 때도 이후 수익이 대체로 플러스라 기다린 비용이 더 컸습니다.'}
+      <br><span class="note">그래서 판정은 \'정해 둔 적립을 바꾸는 신호\'가 아니라, 시장 상태를 이해하고 내가 정한 하락 단계 규칙을 지키는 데 쓰는 편이 맞습니다. 규칙 기준을 같은 자료로 정했는데도 못 이겼다는 점에서, 이 결론은 꽤 단단합니다.</span></div>`;
 }
 
 // ---------- 지표별 판정 영향 (한 곳에서 관리: 대시보드 접힌 칸과 규칙·근거 탭이 같이 쓴다)

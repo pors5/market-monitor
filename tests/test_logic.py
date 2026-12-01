@@ -276,3 +276,14 @@ def test_verdict_history_codes():
     assert len(code) == n and set(code) <= set("gny-")
     assert code[-1] == "g" and code[100] == "n"   # 공포 구간은 초록, 평소는 회색 (물가·금리 자료 없음 → 0)
     assert v["prod"]["SPY"]["dca"]["months"] > 20
+
+
+def test_dca_strategies():
+    from monitor import signals as S
+    px = pd.Series([100.0, 50.0, 100.0], index=pd.date_range("2020-01-31", periods=3, freq="ME"))
+    code = pd.Series(["y", "g", "n"], index=px.index)
+    zero = pd.Series(0.0, index=px.index)
+    a = S._sim(px, code, zero, "A")[0]      # 1/100+1/50+1/100 단위 → 4단위 × 100 / 3
+    assert a == pytest.approx(4 / 3)
+    c = S._sim(px, code, zero, "C")[0]      # 노랑 달 쉼 → 둘째 달에 2 투입(4단위) + 셋째 달 1 → 5단위
+    assert c == pytest.approx(5 / 3)

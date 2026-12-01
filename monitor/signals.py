@@ -671,7 +671,8 @@ def build_all(ctx, ta_today: dict | None) -> tuple[dict, dict, pd.DataFrame]:
     view = [{**{k: v for k, v in g.items() if k != "hist"}, "tilt": {t: int(s.iloc[-1]) for t, s in g["hist"].items()}} for g in groups]
     tier = ctx.rules.get("tiers", [{"drawdown": 0.10}])[0]["drawdown"] if ctx.rules else 0.10
     return {"groups": view, "combine": comb, "signals": REPORT, "walk": walkforward_report(frames),
-            "vhist": verdict_history(frames, m, tier),
+            "vhist": (vh := verdict_history(frames, m, tier)),
+            "dca": dca_backtest(frames, vh, ctx.level("DFF") if ctx.has("DFF") else (ctx.level("DGS2") if ctx.has("DGS2") else None)),
             "summary": market_summary(m, frames, groups, comb)}, frames, m
 
 
@@ -731,4 +732,83 @@ def verdict_history(frames: dict, m: pd.DataFrame, tier: float = 0.10, start: st
         out["prod"][t] = {"code": "".join(code.values), "stats": st, "changes": round(float((v != v.shift()).sum() - 1) / years, 1),
                           "run_med": int(rl.median()), "run_mean": int(round(rl.mean())), "dca": dca,
                           "score": [None if pd.isna(x) else int(x) for x in sc] if sc is not None else None}
+    return out
+
+
+# ---------- 판정을 따른 적립식 검증 (매달 말 실행, 남는 현금은 단기금리 이자)
+STRATS = [
+    ("A", "단순 적립", "매달 1씩 그냥 매수"),
+    ("B", "금액 조절", "초록 1.5 · 회색 1 · 노랑 0.5 (남은 돈은 현금, 다음에 씀)"),
+    ("C", "노랑이면 쉬기", "노랑 달엔 안 사고 현금으로, 노랑이 아닌 달에 모아 둔 돈까지 매수"),
+    ("D0", "적립 + 여윳돈 바로 투자", "매달 1.5씩 그냥 매수 (D와 같은 돈)"),
+    ("D", "적립 + 여윳돈은 초록에만", "매달 1은 그냥 매수, 0.5는 모아 두었다가 초록 달에 한꺼번에 매수"),
+]
+
+
+def _irr(flows: list[float]) -> float:
+    """월 현금흐름(넣은 돈은 −, 마지막 평가액은 +)의 연 수익률."""
+    lo, hi = -0.2, 0.2  # 월 수익률 범위
+    f = lambda r: sum(c / (1 + r) ** i for i, c in enumerate(flows))
+    if f(lo) * f(hi) > 0:
+        return float("nan")
+    for _ in range(80):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if f(lo) * f(mid) > 0 else (lo, mid)
+    return ((1 + (lo + hi) / 2) ** 12 - 1) * 100
+
+
+def _sim(px: pd.Series, code: pd.Series, rate: pd.Series, key: str, irr: bool = True) -> tuple[float, float, float]:
+    """한 전략: (넣은 돈 대비 배수, 연 수익률 %, 끝에 남은 현금 비율 %)."""
+    units = cash = paid = 0.0
+    flows = []
+    for d, p in px.items():
+        cash *= 1 + rate.get(d, 0.0) / 100 / 12
+        c = code.get(d, "n")
+        add = 1.5 if key in ("D0", "D") else 1.0
+        paid += add
+        flows.append(-add)
+        cash += add
+        if key == "A" or key == "D0":
+            spend = cash
+        elif key == "B":
+            spend = min(cash, {"g": 1.5, "n": 1.0, "y": 0.5}.get(c, 1.0))
+        elif key == "C":
+            spend = 0.0 if c == "y" else cash
+        else:  # D
+            spend = cash if c == "g" else min(cash, 1.0)
+        units += spend / p
+        cash -= spend
+    val = units * px.iloc[-1] + cash
+    flows[-1] += val
+    return val / paid, (_irr(flows) if irr else float("nan")), cash / val * 100 if val else 0.0
+
+
+def dca_backtest(frames: dict, vh: dict, cash_rate: pd.Series | None, win_years: int = 5) -> dict:
+    """전체 기간 결과 + 5년씩 끊은 구간(매달 시작)에서 단순 적립을 이긴 비율."""
+    dates = pd.DatetimeIndex(vh["dates"])
+    out = {"strats": [{"id": k, "name": n, "how": h} for k, n, h in STRATS], "prod": {},
+           "rate": "기준금리" if cash_rate is not None else "없음(0%)"}
+    for t in ("SPY", "QQQ", "SCHD", "SSO", "QLD"):
+        if t not in vh["prod"] or t not in frames:
+            continue
+        code = pd.Series(list(vh["prod"][t]["code"]), index=dates)
+        code = code[code != "-"]
+        px = frames[t].close.reindex(code.index).resample("ME").last().dropna()
+        cm = code.resample("ME").last().reindex(px.index)
+        rate = (cash_rate.resample("ME").mean().reindex(px.index).ffill().fillna(0) if cash_rate is not None
+                else pd.Series(0.0, index=px.index))
+        full = {k: _sim(px, cm, rate, k) for k, _, _ in STRATS}
+        n = win_years * 12
+        wins = {"B": 0, "C": 0, "D": 0}
+        tot = 0
+        for s0 in range(0, len(px) - n + 1, 1):
+            sl = px.iloc[s0:s0 + n]
+            r = {k: _sim(sl, cm, rate, k, irr=False)[0] for k in ("A", "B", "C", "D0", "D")}
+            tot += 1
+            wins["B"] += r["B"] > r["A"]
+            wins["C"] += r["C"] > r["A"]
+            wins["D"] += r["D"] > r["D0"]
+        out["prod"][t] = {"from": px.index[0].strftime("%Y-%m"), "months": len(px),
+                          "full": {k: {"mult": round(v[0], 2), "irr": round(v[1], 1), "cash": round(v[2], 1)} for k, v in full.items()},
+                          "win": {k: round(v / tot * 100) if tot else None for k, v in wins.items()}, "windows": tot}
     return out
