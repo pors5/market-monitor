@@ -10,6 +10,8 @@ market:
   DXY: "DX-Y.NYB"
   OIL: "CL=F"
   USDKRW: "KRW=X"
+  HYG: HYG   # 하이일드 회사채 ETF (직접 계산 공포탐욕지수용)
+  IEF: IEF   # 미국 7~10년 국채 ETF (같은 용도)
 
 # FRED 시리즈: id -> 화면 이름
 fred:
@@ -27,6 +29,9 @@ labels:
   OIL: WTI 유가
   USDKRW: 원달러
   FEAR_GREED: 공포탐욕지수
+  FG_REPLICA: 공포탐욕(직접 계산)
+  HYG: 하이일드채 ETF
+  IEF: 7~10년 국채 ETF
 
 # 변화량을 % 수익률이 아니라 차이(%p, 점)로 보는 계열
 diff_series: [DGS10, DGS2, DFF, UNRATE, BAMLH0A0HYM2, FEAR_GREED]

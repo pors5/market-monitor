@@ -227,6 +227,18 @@ def fetch_fear_greed() -> pd.DataFrame:
     return parse_fg_history(_oanor("/v1/history?limit=365"))
 
 
+# 2011~2023 CNN 공포탐욕지수 공개 모음 (여러 공개 자료를 합친 GitHub 데이터셋, 2024-01 이후 갱신 없음)
+FG_OLD_CSV = "https://raw.githubusercontent.com/Benny2000/fear-greed-data/main/fear-greed-2011-2023.csv"
+
+
+def fetch_fear_greed_old() -> pd.DataFrame:
+    df = pd.read_csv(io.StringIO(_get(FG_OLD_CSV, tries=2)))
+    s = pd.Series(df["Fear Greed"].astype(float).values, index=pd.to_datetime(df["Date"], format="%m/%d/%Y"))
+    s = s[(s >= 0) & (s <= 100)]
+    s = s[~s.index.duplicated(keep="last")].sort_index()
+    return s.to_frame("FEAR_GREED")
+
+
 def parse_fg_parts(data: dict) -> list[dict]:
     """구성 요소. 125일선·50일선 줄은 기준선이라 본 지표와 점수가 같으므로 뺀다."""
     out = []
@@ -318,8 +330,11 @@ def load_all(cfg: dict, max_age_h: float = 3) -> Ctx:
         if not df.empty:
             fred[sid] = df.iloc[:, 0]
     fg = _cached("fear_greed", fetch_fear_greed, max_age_h)
-    if not fg.empty:
-        fred["FEAR_GREED"] = fg.iloc[:, 0]
+    fg_old = _cached("fear_greed_old", fetch_fear_greed_old, 24 * 30)  # 바뀌지 않는 자료라 한 달에 한 번만
+    parts = [d.iloc[:, 0] for d in (fg_old, fg) if not d.empty]
+    if parts:
+        s = pd.concat(parts)
+        fred["FEAR_GREED"] = s[~s.index.duplicated(keep="last")].sort_index()  # 겹치면 oanor 값이 우선
     fg_parts = load_fg_parts(max_age_h)
     ohlc = {}
     for t in cfg["products"]:

@@ -98,6 +98,40 @@ def zscore_composite(ctx, cfg):
     return card(cfg["title"], f"{v:+.2f}", status, tone, detail, comp.iloc[-250:])
 
 
+FG_WINDOW = 504  # 약 2년 안에서의 위치(백분위)로 0~100 점수를 매긴다
+
+
+def _pct_rank(x: pd.Series, w: int = FG_WINDOW) -> pd.Series:
+    """지난 w일 안에서 오늘 값이 몇 % 위치인지 (0~100)."""
+    return x.rolling(w, min_periods=w // 2).rank(pct=True) * 100
+
+
+def fg_replica_parts(ctx) -> dict[str, pd.Series]:
+    """CNN 방식을 흉내 낸 구성 요소 4개 (높을수록 탐욕). 없는 데이터는 뺀다.
+    CNN의 주가 강도·시장 폭(뉴욕거래소 종목 데이터)과 풋/콜 비율(긴 이력 없음)은 받을 곳이 없어 넣지 않았다."""
+    out = {}
+
+    def add(name, f):
+        try:
+            out[name] = _pct_rank(f().dropna())
+        except KeyError:
+            pass
+
+    add("시장 모멘텀 (S&P500 vs 125일선)", lambda: ctx.level("SPY") / ctx.level("SPY").rolling(125).mean() - 1)
+    add("변동성 (VIX vs 50일선, 뒤집음)", lambda: -(ctx.level("VIX") / ctx.level("VIX").rolling(50).mean() - 1))
+    add("안전자산 수요 (주식−국채 20일 수익률)", lambda: ctx.level("SPY").pct_change(20) - ctx.level("IEF").pct_change(20))
+    add("정크본드 수요 (하이일드−국채 20일 수익률)", lambda: ctx.level("HYG").pct_change(20) - ctx.level("IEF").pct_change(20))
+    return out
+
+
+def fg_replica(ctx) -> pd.Series:
+    parts = fg_replica_parts(ctx)
+    if not parts:
+        raise KeyError("직접 계산 공포탐욕지수 재료 없음")
+    df = pd.concat(parts, axis=1).ffill(limit=3)
+    return df.mean(axis=1, skipna=False).dropna().rename("FG_REPLICA")
+
+
 TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite]}
 
 

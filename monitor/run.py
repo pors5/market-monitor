@@ -29,6 +29,10 @@ def main(argv=None) -> None:
     uni, ind_cfg, rules_cfg = load_yaml("universe.yaml"), load_yaml("indicators.yaml"), load_yaml("rules.yaml")
     ctx = data.load_all(uni, max_age_h=a.max_age)
     ctx.rules = rules_cfg
+    try:
+        ctx.fred["FG_REPLICA"] = indicators.fg_replica(ctx)
+    except KeyError as e:
+        print(f"[경고] {e}")
 
     cards = indicators.compute_all(ctx, ind_cfg["cards"])
     results = rules.evaluate(ctx, rules_cfg)

@@ -162,3 +162,20 @@ def test_fear_greed_parse_and_view(monkeypatch):
     monkeypatch.delenv("OANOR_API_KEY", raising=False)
     with pytest.raises(RuntimeError):
         data.fetch_fear_greed()
+
+
+def test_fg_replica_and_view_without_cnn():
+    from monitor import report
+    n = 800
+    rng = np.random.default_rng(0)
+    spy = ser(100 * np.cumprod(1 + rng.normal(0.0004, 0.01, n)))
+    ief = ser(100 * np.cumprod(1 + rng.normal(0.0001, 0.003, n)))
+    hyg = ser(100 * np.cumprod(1 + rng.normal(0.0002, 0.004, n)))
+    vix = ser(20 + rng.normal(0, 2, n).cumsum() * 0.1)
+    ctx = Ctx(prices=pd.DataFrame({"SPY": spy, "IEF": ief, "HYG": hyg, "VIX": vix}), fred={})
+    r = indicators.fg_replica(ctx)
+    assert r.between(0, 100).all() and len(r) > 300
+    assert len(indicators.fg_replica_parts(ctx)) == 4
+    ctx.fred["FG_REPLICA"] = r
+    v = report.fg_data(ctx)
+    assert v["source"] == "직접 계산" and v["cnn"] == [] and v["month"] is not None and len(v["parts"]) == 4

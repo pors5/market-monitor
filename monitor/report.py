@@ -140,27 +140,53 @@ def fg_band(v: float) -> tuple[str, str]:
 
 
 def fg_data(ctx) -> dict | None:
-    """CNN 공포탐욕지수: 지금 값, 전일·1주·1달·1년 전, 구성 요소, 이력."""
-    if not ctx.has("FEAR_GREED"):
+    """공포탐욕지수: CNN 값(공개 모음 2011~2023 + oanor 최근 1년, 캐시에 누적)과 직접 계산값.
+    CNN 값이 최근 10일 안에 있으면 그것을, 아니면 직접 계산값을 머리 숫자로 쓴다."""
+    from .indicators import fg_replica_parts
+    has_cnn, has_rep = ctx.has("FEAR_GREED"), ctx.has("FG_REPLICA")
+    if not (has_cnn or has_rep):
         return None
-    s = ctx.level("FEAR_GREED")
+    cnn = ctx.level("FEAR_GREED") if has_cnn else pd.Series(dtype=float)
+    rep = ctx.level("FG_REPLICA") if has_rep else pd.Series(dtype=float)
+    today = max(s.index[-1] for s in (cnn, rep) if len(s))
+    fresh = has_cnn and (today - cnn.index[-1]).days <= 10
+    s = cnn if fresh else rep
     last = s.index[-1]
 
     def ago(days):
-        p = s.loc[:last - pd.Timedelta(days=days)]
-        return round(float(p.iloc[-1]), 1) if len(p) else None
+        target = last - pd.Timedelta(days=days)
+        p = s.loc[:target]
+        return round(float(p.iloc[-1]), 1) if len(p) and (target - p.index[-1]).days < 7 else None  # 빈 구간이면 없음
 
     name, tone = fg_band(s.iloc[-1])
     parts = []
-    for c in ctx.fg_parts:
-        pn, pt = fg_band(c["score"])
-        parts.append({"label": c["label"], "score": round(c["score"], 1), "rating": FG_KO.get(c["rating"], pn), "tone": pt})
+    if fresh:
+        for c in ctx.fg_parts:
+            pn, pt = fg_band(c["score"])
+            parts.append({"label": c["label"], "score": round(c["score"], 1), "rating": FG_KO.get(c["rating"], pn), "tone": pt})
+    else:
+        for lab, ps in fg_replica_parts(ctx).items():
+            ps = ps.dropna()
+            if len(ps):
+                pn, pt = fg_band(ps.iloc[-1])
+                parts.append({"label": lab, "score": round(float(ps.iloc[-1]), 1), "rating": pn, "tone": pt})
+    # 그래프: 날짜 합집합. CNN이 빈 구간은 null 이라 선이 끊긴다
+    idx = cnn.index.union(rep.index)
+    rnd = lambda x: [None if pd.isna(v) else round(float(v), 1) for v in x]
+    corr = None
+    both = pd.concat([cnn, rep], axis=1).dropna()
+    if len(both) > 250:
+        corr = round(float(both.iloc[:, 0].corr(both.iloc[:, 1])), 2)
     return {
         "score": round(float(s.iloc[-1]), 1), "rating": name, "tone": tone, "date": last.strftime("%Y-%m-%d"),
+        "source": "CNN" if fresh else "직접 계산",
         "prev": round(float(s.iloc[-2]), 1) if len(s) > 1 else None,
         "week": ago(7), "month": ago(30), "year": ago(365),
-        "parts": parts,
-        "dates": [d.strftime("%Y-%m-%d") for d in s.index], "v": [round(float(x), 1) for x in s],
+        "parts": parts, "corr": corr,
+        "cnnRange": [cnn.index[0].strftime("%Y-%m"), cnn.index[-1].strftime("%Y-%m")] if has_cnn else None,
+        "dates": [d.strftime("%Y-%m-%d") for d in idx],
+        "cnn": rnd(cnn.reindex(idx)) if has_cnn else [],
+        "rep": rnd(rep.reindex(idx)) if has_rep else [],
     }
 
 

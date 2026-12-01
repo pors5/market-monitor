@@ -95,9 +95,11 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 <section id="s-cards"><h2>나만의 보조지표</h2><p class="sub">작은 선은 최근 흐름입니다. 정의는 config/indicators.yaml</p><div class="cards" id="cards"></div></section>
 
 <section id="s-fg">
-  <h2>공포탐욕지수 (CNN)</h2><p class="sub">0 극단적 공포 ~ 100 극단적 탐욕. CNN 값을 oanor API로 받습니다.</p>
+  <h2>공포탐욕지수</h2><p class="sub">0 극단적 공포 ~ 100 극단적 탐욕. 실선은 CNN 값, 점선은 시장 데이터로 직접 계산한 값.</p>
   <div id="fg"></div>
-  <div class="chart" id="fg-chart" style="height:220px"></div>
+  <div class="ctrl" id="fg-period"></div>
+  <div class="chart" id="fg-chart" style="height:240px"></div>
+  <p class="note" id="fg-note"></p>
   <a class="fg-link" href="https://edition.cnn.com/markets/fear-and-greed" target="_blank" rel="noopener">CNN에서 보기 ↗</a>
 </section>
 
@@ -193,10 +195,11 @@ function drawCards(){
 // ---------- 공포탐욕지수
 const FG_TONE = {fear2: '--div-neg', fear1: '--div-neg', mid: '--muted', greed1: '--div-pos', greed2: '--div-pos'};
 const fgColor = t => css(FG_TONE[t] || '--muted');
+const FG = {period: '1Y'};
 function drawFG(){
   const f = D.fg, box = document.getElementById('fg'), ch = document.getElementById('fg-chart');
   if (!f){
-    box.innerHTML = '<p class="note">아직 값이 없습니다. GitHub 저장소 secrets에 OANOR_API_KEY를 넣으면 다음 실행부터 나옵니다.</p>';
+    box.innerHTML = '<p class="note">값이 없습니다. 데이터를 받지 못했습니다.</p>';
     ch.style.display = 'none'; return;
   }
   ch.style.display = '';
@@ -205,13 +208,25 @@ function drawFG(){
   const parts = f.parts.map(p => `<div class="fg-part"><span>${esc(p.label)} · ${esc(p.rating)}</span>
       <span class="bar"><i style="left:calc(${p.score}% - 2px);background:${fgColor(p.tone)}"></i></span><span>${p.score.toFixed(0)}</span></div>`).join('');
   box.innerHTML = `<div class="fg-top"><span class="v">${f.score.toFixed(0)}</span>
-      <span class="badge"><i style="background:${fgColor(f.tone)}"></i>${esc(f.rating)}</span><span class="note">${f.date}</span></div>
+      <span class="badge"><i style="background:${fgColor(f.tone)}"></i>${esc(f.rating)}</span><span class="note">${esc(f.source)} · ${f.date}</span></div>
     <div class="fg-cmp">${cmp}</div>${parts}`;
+  buttons(document.getElementById('fg-period'), [['1Y', '1Y'], ['3Y', '3Y'], ['5Y', '5Y'], ['10Y', '10Y'], ['전체', 'ALL']], 'period', FG, drawFG);
+  const n = f.dates.length, yrs = {'1Y': 1, '3Y': 3, '5Y': 5, '10Y': 10}[FG.period];
+  let st = 0;
+  if (yrs && n){ const d = new Date(f.dates[n - 1]); d.setFullYear(d.getFullYear() - yrs); const k = d.toISOString().slice(0, 10); st = Math.max(0, f.dates.findIndex(x => x >= k)); }
+  const x = f.dates.slice(st), traces = [];
+  if (f.rep.length) traces.push({x, y: f.rep.slice(st), type: 'scatter', mode: 'lines', name: '직접 계산', line: {width: 1.5, dash: 'dot', color: css('--accent')}, hovertemplate: '%{y:.0f}'});
+  if (f.cnn.length) traces.push({x, y: f.cnn.slice(st), type: 'scatter', mode: 'lines', name: 'CNN', connectgaps: false, line: {width: 2, color: css('--text')}, hovertemplate: '%{y:.0f}'});
   const bands = [[0, 25], [25, 45], [45, 56], [56, 76], [76, 100]], btone = ['fear2', 'fear1', 'mid', 'greed1', 'greed2'];
   const shapes = bands.map(([a, b], i) => ({type: 'rect', xref: 'paper', x0: 0, x1: 1, y0: a, y1: b, line: {width: 0},
     fillcolor: fgColor(btone[i]), opacity: i === 2 ? 0.06 : (i % 4 === 0 ? 0.16 : 0.08), layer: 'below'}));
-  Plotly.react(ch, [{x: f.dates, y: f.v, type: 'scatter', mode: 'lines', line: {width: 2, color: css('--text')}, hovertemplate: '%{y:.0f}', name: '공포탐욕'}],
-    baseLayout({showlegend: false, shapes, yaxis: Object.assign(axStyle(), {range: [0, 100], tickvals: [0, 25, 45, 55, 75, 100]})}), CFG);
+  Plotly.react(ch, traces, baseLayout({showlegend: true, shapes, yaxis: Object.assign(axStyle(), {range: [0, 100], tickvals: [0, 25, 45, 55, 75, 100]})}), CFG);
+  const notes = [];
+  if (f.cnnRange) notes.push(`CNN 값: ${f.cnnRange[0]}~${f.cnnRange[1]} 중 받은 구간만 (2011~2023 공개 모음 + oanor 최근 1년). 빈 구간은 선이 끊깁니다.`);
+  notes.push('직접 계산: 모멘텀·VIX·안전자산·정크본드 4요소를 각각 최근 2년 안 백분위로 매겨 평균. CNN의 주가 강도·시장 폭·풋/콜은 빠져 있습니다.');
+  if (f.corr != null) notes.push(`겹치는 기간 두 값의 상관계수 ${f.corr.toFixed(2)}.`);
+  if (f.source !== 'CNN') notes.push('최근 CNN 값이 없어 머리 숫자는 직접 계산값입니다 (GitHub secrets에 OANOR_API_KEY를 넣으면 CNN 값).');
+  document.getElementById('fg-note').textContent = notes.join(' ');
 }
 
 // ---------- 겹쳐보기
