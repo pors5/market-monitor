@@ -13,7 +13,13 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from .data import monthly
 from .technical import rsi
+
+# tools/review_signals.py 로 확인한 긴 자료(S&P500 1962~2026) 결과. 다시 돌리면 docs/review.md 가 갱신된다.
+# 물가·금리 점수(금리 6개월 −0.5%p 넘게 하락 +1, 물가 1년 4% 초과 또는 6개월 전보다 높음 −1) 뒤 3개월
+MACRO_EVIDENCE = {-1: (1.2, 61), 0: (2.9, 70), 1: (4.8, 80)}  # 점수: (3개월 평균 %, 오른 비율 %)
+TA_RISK_EVIDENCE = 3.9  # 기술적 분석 −2.5 이하일 때 이후 3개월 최악 낙폭이 나머지보다 더 깊었던 폭(%p, S&P500)
 
 PRODUCTS = ["SPY", "QQQ", "SCHD", "TLT", "SSO", "QLD"]
 BASE = {"SSO": "SPY", "QLD": "QQQ"}
@@ -90,6 +96,23 @@ def market_frame(ctx) -> pd.DataFrame:
         m["rel"] = q
         m["rel_up"] = (q > q.rolling(200).mean()) & (q / q.shift(126) > 1)
     m["spy_rsi"] = rsi(ctx.level("SPY")).reindex(idx)
+    # 물가: CPI는 다음 달 중순에 발표되므로 그때부터 안다고 본다. 빠진 달(2025-10)은 앞뒤로 메운다
+    if ctx.has("CPIAUCSL"):
+        c = monthly(ctx.level("CPIAUCSL"))
+        yoy = c / c.shift(12) - 1
+        lag = lambda x: x.set_axis(x.index + pd.DateOffset(months=1, days=14)).reindex(idx, method="ffill")
+        m["cpi_yoy"], m["cpi_yoy6"] = lag(yoy) * 100, lag(yoy.shift(6)) * 100
+        m["cpi_month"] = lag(pd.Series(c.index, index=c.index))
+    else:
+        m["cpi_yoy"] = m["cpi_yoy6"] = np.nan
+    m["infl_bad"] = (m.cpi_yoy > 4) | (m.cpi_yoy > m.cpi_yoy6)
+    if ctx.has("DGS10"):
+        y = ctx.level("DGS10").reindex(idx, method="ffill")
+        m["y10"], m["y10_chg6"] = y, y - y.shift(126)
+    else:
+        m["y10"] = m["y10_chg6"] = np.nan
+    m["rate_fall"] = m.y10_chg6 < -0.5
+    m["macro"] = m.rate_fall.astype(int) - m.infl_bad.astype(int)
     m["fear"] = (m.fg < 25) | (m.vix > 30)
     m["extreme"] = (m.fg < 15) | (m.vix > 35)
     m["greed"] = (m.fg > 75) & (m.spy_rsi > 70)
@@ -247,6 +270,29 @@ def group_scores(ctx, frames: dict, m: pd.DataFrame, ta_today: dict | None = Non
                    "now": " · ".join(f"{t} {F[t].dist200.iloc[-1] * 100:+.1f}%" for t in ("SPY", "QQQ", "SCHD", "TLT") if t in F) + " (200일선 대비)",
                    "hist": g, "why": why})
 
+    # 2-1) 물가·금리 (긴 자료로 확인됨)
+    g = {t: _z(idx) for t in PRODUCTS + ["CASH"]}
+    mac = m.macro.fillna(0)
+    for t in ("SPY", "QQQ", "SCHD", "SSO", "QLD"):
+        if t in F:
+            g[t] = mac.astype(float)
+    mv = int(mac.iloc[-1])
+    ev = MACRO_EVIDENCE[mv]
+    yoy, yoy6, chg = m.cpi_yoy.iloc[-1], m.cpi_yoy6.iloc[-1], m.y10_chg6.iloc[-1]
+    parts = []
+    if m.rate_fall.iloc[-1]:
+        parts.append(f"10년 금리 6개월 {chg:+.2f}%p 하락(+1)")
+    if m.infl_bad.iloc[-1]:
+        parts.append(f"물가 1년 {yoy:.1f}%" + (" (4% 초과)" if yoy > 4 else f", 6개월 전 {yoy6:.1f}%보다 높음") + "(−1)")
+    state_txt = " · ".join(parts) if parts else "금리 큰 하락 없음, 물가 4% 이하이고 오르지 않음"
+    eq_why = f"물가·금리 점수 {mv:+d}: {state_txt} → 1962년 이후 이 점수 뒤 3개월 S&P500 평균 {ev[0]:+.1f}%, 오른 비율 {ev[1]}%"
+    groups.append({"id": "macro", "name": "물가·금리", "strength": "강함",
+                   "what": "10년 금리가 6개월 동안 0.5%p 넘게 내렸으면 +1, 물가(CPI 1년 상승률)가 4%를 넘거나 6개월 전보다 높으면 −1. 1962년 이후 S&P500에서 점수가 높을수록 이후 3개월 수익이 일관되게 좋았다(−1: +1.2%, 0: +2.9%, +1: +4.8%, 앞·뒤 시기 모두 같은 순서).",
+                   "now": f"10년 금리 {m.y10.iloc[-1]:.2f}% (6개월 {chg:+.2f}%p) · 물가 1년 {yoy:.1f}% (6개월 전 {yoy6:.1f}%) → {mv:+d}",
+                   "hist": g, "why": {**{t: eq_why for t in ("SPY", "QQQ", "SCHD", "SSO", "QLD")},
+                                      "TLT": "주식 쪽 판정에 쓰는 묶음 (물가가 4%를 넘었던 때는 이후 1년 주식이 채권보다 평균 6.5%p 뒤처졌음)",
+                                      "CASH": "-"}})
+
     # 3) 하락 단계 규칙 (사용자가 정한 규칙)
     g = {t: _z(idx) for t in PRODUCTS + ["CASH"]}
     why = {}
@@ -354,10 +400,20 @@ NAMES = {"SPY": "SPY (S&P500)", "QQQ": "QQQ (나스닥100)", "SCHD": "SCHD (배�
          "SSO": "SSO (S&P500 2배)", "QLD": "QLD (나스닥100 2배)", "CASH": "대기자금 (현금)"}
 
 
-def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict) -> dict:
-    """상품별 판정. 과거 자료로 근거가 확인된 것만 판정에 쓴다:
-    극단적 공포(매수 우위) · 과열(추격 자제) · 200일선 아래(낙폭 위험) · 주식·채권 상관(TLT 방어력) · 하락 단계 규칙(2배·대기자금).
-    기술적 분석·상대강도·비슷한 날 통계는 참고로 같이 보여 주되 판정을 바꾸지 않는다."""
+EQ_LABEL = {2: ("분할 매수 우위 (강)", "buy"), 1: ("분할 매수 우위", "buy"), 0: ("평소대로", "hold"),
+            -1: ("보수적으로", "caution"), -2: ("추격 매수 자제", "caution")}
+
+
+def equity_score(fear: bool, macro: int, greed: bool, deep_qqq: bool) -> int:
+    """주식형(SPY·QQQ·SCHD) 근거 점수: 극단적 공포 +1 (QQQ가 200일선보다 10% 넘게 아래면 0), 물가·금리 ±1, 과열 −1."""
+    return int((1 if fear and not deep_qqq else 0) + macro - (1 if greed else 0))
+
+
+def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_today: dict | None = None) -> dict:
+    """상품별 판정. 판정 근거(why)에는 과거 자료로 확인된 것만 쓴다:
+    극단적 공포 · 물가·금리 · 과열 (주식형 근거 점수), 200일선 아래·기술적 하락 우위 (낙폭 위험 꼬리표),
+    주식·채권 상관 (TLT), 하락 단계 규칙 (2배·대기자금).
+    기술적 분석 점수·상대강도·비슷한 날·지표 의견 합계는 참고(notes)로만 보여 준다."""
     G = {g["id"]: g for g in groups}
 
     def tv(gid, t):
@@ -366,15 +422,19 @@ def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict) -> dict
 
     fear, greed = bool(m.fear.iloc[-1]), bool(m.greed.iloc[-1])
     sbc = float(m.sbc.iloc[-1])
+    mac = int(np.nan_to_num(m.macro.iloc[-1]))
     rows = []
     for t in PRODUCTS:
         if t not in frames:
             continue
         f = frames[t]
+        b = BASE.get(t, t)
         below = bool(f.base.iloc[-1] < f.ma200.iloc[-1])
         deep = bool(f.dist200.iloc[-1] < -0.10)
         vol = float(f.vol.iloc[-1])
-        tags, why = [], []
+        tt = (ta_today or {}).get(b)
+        ta_down = bool(tt and tt["total"] <= -2.5)
+        tags, why, score = [], [], None
         if t == "TLT":
             verdict, tone = (("방어용 보유 의미 큼", "buy") if sbc < -0.3 else ("방어용으론 약함", "caution") if sbc > 0
                              else ("방어 효과 애매", "hold"))
@@ -382,54 +442,60 @@ def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict) -> dict
             if fear and sbc < 0:
                 why.append("극단적 공포 + 반대로 움직이는 국면 → 과거 TLT로 피신하는 돈이 몰리기 쉬웠음")
         elif t in ("SSO", "QLD"):
-            b = BASE[t]
             if tv("tier", t) > 0:
                 verdict, tone = "규칙상 투입 단계", "buy"
-                why.append(G["tier"]["why"][t])
             elif greed:
                 verdict, tone = "추격 자제", "caution"
-                why.append("과열 구간: " + _sig(REPORT, t, "hot"))
             else:
                 verdict, tone = "규칙 대기", "hold"
-                why.append(G["tier"]["why"][t])
+            why.append(G["tier"]["why"][t])
+            if greed:
+                why.append("과열 구간: " + _sig(REPORT, t, "hot"))
             if below and vol > (0.30 if t == "SSO" else 0.35):
                 tags.append("흔들림 손실 큼")
                 why.append(f"{b}가 200일선 아래 + 변동성 {vol * 100:.0f}% → 2배는 오르내림만으로 손실이 쌓이기 쉬움")
             elif f.aligned.iloc[-1] and vol < 0.25:
                 tags.append("2배에 좋은 조건")
         else:
-            if fear and not (t == "QQQ" and deep):
-                verdict, tone = "분할 매수 우위", "buy"
-                why.append("공포 구간: " + _sig(REPORT, t, "fg25", "252"))
+            dq = t == "QQQ" and deep
+            score = equity_score(fear, mac, greed, dq)
+            verdict, tone = EQ_LABEL[max(-2, min(2, score))]
+            if fear and not dq:
+                why.append("극단적 공포(+1): " + _sig(REPORT, t, "fg25", "252"))
             elif fear:
-                verdict, tone = "기다림", "hold"
-                why.append("공포 구간이지만 200일선보다 10% 넘게 아래: " + _sig(REPORT, t, "deep200"))
-            elif greed:
-                verdict, tone = "추격 매수 자제", "caution"
-                why.append("과열 구간: " + _sig(REPORT, t, "hot"))
+                why.append("극단적 공포지만 QQQ가 200일선보다 10% 넘게 아래 → 0점 (깊은 하락장에선 과거 성과가 나빴음): " + _sig(REPORT, t, "deep200"))
             else:
-                verdict, tone = "평소대로", "hold"
-                why.append("공포·과열 신호 없음 → 정해 둔 비중대로")
-            r = next((x for x in REPORT.get(t, []) if x["id"] == ("below200" if below else "align")), None)
-            if below:
+                why.append("극단적 공포 아님 (0)")
+            why.append(G["macro"]["why"][t] if "macro" in G else "물가·금리 자료 없음")
+            if greed:
+                why.append("과열(−1): " + _sig(REPORT, t, "hot"))
+        if t != "TLT":
+            if below or ta_down:
                 tags.append("낙폭 위험 큼")
-                if r and r.get("worst"):
+                r = next((x for x in REPORT.get(t, []) if x["id"] == "below200"), None)
+                if below and r and r.get("worst"):
                     why.append(f"200일선 아래: 과거 이런 날 산 뒤 3개월 안에 보통 {r['worst']['med']:.1f}%, 나쁠 땐 {r['worst']['p10']:.1f}%까지 빠짐")
-            elif f.aligned.iloc[-1]:
+                if ta_down:
+                    why.append(f"기술적 분석 하락 우위({tt['total']:+.1f}): 1963년 이후 S&P500에서 이런 때 이후 3개월 최악 낙폭이 평소보다 {TA_RISK_EVIDENCE}%p 더 깊었음")
+            elif f.aligned.iloc[-1] and t in ("SPY", "QQQ", "SCHD"):
                 tags.append("추세 양호")
-        notes = [f"{g['name']}: {g['why'].get(t, '-')}" for g in groups if g["id"] in ("ta", "rel") and g["why"].get(t, "-") != "-"]
+        notes = [f"{g['name']}: {g['why'].get(t, '-')}" for g in groups if g["id"] in ("ta", "rel") and g["why"].get(t, "-") not in ("-", "기술적 분석 없음")]
         tilt = {g["id"]: tv(g["id"], t) for g in groups}
         tot = sum(g["hist"][t] for g in groups if t in g["hist"])
         rows.append({"id": t, "name": NAMES[t], "verdict": verdict, "tone": tone, "tags": tags, "why": why, "notes": notes,
-                     "tilt": tilt, "total": int(tot.iloc[-1]), "analog": an.get(t), "bt": _bt_total(tot, f.close)})
+                     "score": score, "tilt": tilt, "total": int(tot.iloc[-1]), "analog": an.get(t), "bt": _bt_total(tot, f.close)})
     tier_on = any(tv("tier", t) > 0 for t in ("SSO", "QLD"))
     cv, ct = (("쓰는 쪽 (정해 둔 비율만큼)", "buy") if tier_on else ("일부 쓰는 쪽", "buy") if fear else
               ("아껴 둠", "caution") if greed else ("그대로", "hold"))
     cwhy = [G["tier"]["why"]["CASH"]]
+    if fear:
+        cwhy.append("극단적 공포 구간 → 대기자금 일부를 쓰는 쪽")
+    if greed:
+        cwhy.append("과열 구간 → 대기자금은 아껴 둠")
     if sbc > 0:
         cwhy.append("채권이 주식과 같이 움직이는 중 → 방어 자산으로는 현금이 나음")
     rows.append({"id": "CASH", "name": NAMES["CASH"], "verdict": cv, "tone": ct, "tags": [], "why": cwhy, "notes": [],
-                 "tilt": {g["id"]: tv(g["id"], "CASH") for g in groups}, "total": None, "analog": None, "bt": []})
+                 "score": None, "tilt": {g["id"]: tv(g["id"], "CASH") for g in groups}, "total": None, "analog": None, "bt": []})
     return {"rows": rows}
 
 
@@ -583,6 +649,8 @@ def market_summary(m: pd.DataFrame, frames: dict, groups: list[dict], comb: dict
         out.append(f"심리: 과열 구간 (공포탐욕 {fg:.0f}, SPY RSI {m.spy_rsi.iloc[-1]:.0f}). 과거엔 이후 3개월 수익이 평소보다 낮았다.")
     else:
         out.append(f"심리: 보통 (공포탐욕 {fg:.0f}, VIX {vix:.1f}).")
+    if m.cpi_yoy.notna().iloc[-1]:
+        out.append(f"물가·금리: 10년 금리 6개월 {m.y10_chg6.iloc[-1]:+.2f}%p, 물가 1년 {m.cpi_yoy.iloc[-1]:.1f}% (6개월 전 {m.cpi_yoy6.iloc[-1]:.1f}%) → 점수 {int(m.macro.iloc[-1]):+d}.")
     tr = [f"{t} {'위' if frames[t].base.iloc[-1] > frames[t].ma200.iloc[-1] else '아래'}" for t in ("SPY", "QQQ") if t in frames]
     out.append("추세: 200일선 " + ", ".join(tr) + ".")
     out.append(f"채권: 주식·채권 60일 상관 {c:+.2f} → " + ("TLT가 주식 하락을 막아 줄 가능성 높음." if c < -0.3 else "TLT 방어 기대 낮음, 방어는 현금 쪽." if c > 0 else "방어 효과 애매."))
@@ -599,7 +667,7 @@ def build_all(ctx, ta_today: dict | None) -> tuple[dict, dict, pd.DataFrame]:
     REPORT = signal_report(ctx, frames)
     groups = group_scores(ctx, frames, m, ta_today)
     an = analogs(frames)
-    comb = combine(groups, frames, m, an)
+    comb = combine(groups, frames, m, an, ta_today)
     view = [{**{k: v for k, v in g.items() if k != "hist"}, "tilt": {t: int(s.iloc[-1]) for t, s in g["hist"].items()}} for g in groups]
     return {"groups": view, "combine": comb, "signals": REPORT, "walk": walkforward_report(frames),
             "summary": market_summary(m, frames, groups, comb)}, frames, m

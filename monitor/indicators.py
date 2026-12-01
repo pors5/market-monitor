@@ -143,7 +143,21 @@ def fg_replica(ctx) -> pd.Series:
     return v.clip(0, 100).dropna().rename("FG_REPLICA")
 
 
-TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite]}
+def macro_env(ctx, cfg):
+    """물가·금리 점수: 10년 금리 6개월 −0.5%p 넘게 하락 +1, 물가 1년 4% 초과 또는 6개월 전보다 높음 −1. keys: 없음"""
+    c = monthly(ctx.level("CPIAUCSL"))
+    yoy = (c / c.shift(12) - 1) * 100
+    y = ctx.level("DGS10")
+    chg = y.iloc[-1] - y.loc[:y.index[-1] - pd.DateOffset(months=6)].iloc[-1]
+    bad = yoy.iloc[-1] > 4 or yoy.iloc[-1] > yoy.iloc[-7]
+    sc = int(chg < -0.5) - int(bad)
+    status = {1: "주식 우호", 0: "중립", -1: "주식 부담"}[sc]
+    return card(cfg["title"], f"{sc:+d}", status, {1: "ok", 0: "na", -1: "warn"}[sc],
+                f"10년 금리 {y.iloc[-1]:.2f}% (6개월 {chg:+.2f}%p) · 물가 1년 {yoy.iloc[-1]:.1f}% (6개월 전 {yoy.iloc[-7]:.1f}%, {c.index[-1]:%Y-%m} 기준)",
+                yoy.iloc[-36:])
+
+
+TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite, macro_env]}
 
 
 def compute_all(ctx, cards_cfg: list[dict]) -> list[dict]:

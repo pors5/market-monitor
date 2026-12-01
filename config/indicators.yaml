@@ -2,6 +2,9 @@
 # type 별로 쓰는 키는 monitor/indicators.py 의 같은 이름 함수 설명을 본다.
 
 cards:
+  - type: macro_env
+    title: 물가·금리 환경
+
   - type: cpi_regime
     title: 물가 국면
     series: CPIAUCSL

@@ -240,3 +240,21 @@ def test_analog_judge_rule():
     bad = {"eps": 10, "63": {"win": 60, "bwin": 70, "mean": 1.0, "bmean": 3.0}}
     few = {"eps": 3, "63": {"win": 90, "bwin": 70, "mean": 9.0, "bmean": 3.0}}
     assert S.judge(good) == "유리" and S.judge(bad) == "불리" and S.judge(few) == "자료 부족"
+
+
+def test_equity_score_and_labels():
+    from monitor import signals as S
+    assert S.equity_score(True, 1, False, False) == 2            # 공포 + 금리 하락
+    assert S.equity_score(True, 0, False, True) == 0             # QQQ 깊은 하락: 공포 점수 없음
+    assert S.equity_score(False, -1, True, False) == -2          # 물가 부담 + 과열
+    assert S.EQ_LABEL[1][0] == "분할 매수 우위" and S.EQ_LABEL[-1][0] == "보수적으로"
+
+
+def test_tf_score_series_matches_live_analysis():
+    from monitor import technical as T
+    rng = np.random.default_rng(3)
+    d = _ohlc(100 * np.cumprod(1 + rng.normal(0.0003, 0.012, 2500)))
+    live = T.analyze(d, "D")
+    hist = T.tf_score_series(d, "D")
+    bias = (live["pattern"] or {}).get("bias", 0)
+    assert hist.iloc[-1] == pytest.approx(live["score"] - bias)

@@ -413,3 +413,54 @@ def pattern_stats(dailies: dict[str, pd.DataFrame], tf: str) -> dict:
                             "mean": round(g["fwd"].mean() * 100, 1), "win": round((g["fwd"] > 0).mean() * 100)})
     out["rows"].sort(key=lambda r: -r["eps"])
     return out
+
+
+# ---------- 점수의 과거 기록 (검증용): analyze()의 점수를 모든 봉에 대해 한꺼번에 계산 (모양 항목은 뺌)
+def tf_score_series(daily: pd.DataFrame, tf: str) -> pd.Series:
+    """봉 종류별 점수 = 추세(±1) + 구조(±1) + MACD(±0.5) + 다이버전스(±0.5). 그 봉이 끝난 날짜에 붙인다."""
+    cfg = TF[tf]
+    df = resample(daily, cfg["rule"])
+    n, k = len(df), cfg["k"]
+    c = df.Close
+    ma_l = c.rolling(cfg["ma_l"]).mean()
+    up = ma_l > ma_l.shift(cfg["slope"])
+    tr = np.where((c > ma_l) & up, 1.0, np.where((c < ma_l) & ~up & ma_l.notna(), -1.0, 0.0))
+    ph, pl = pivots(df, k)
+    t = np.arange(n)
+    hi, lo = df.High.values, df.Low.values
+
+    def last_two(piv, look):
+        j = np.searchsorted(piv, t - k, side="right")
+        ok = j >= 2
+        a = piv[np.clip(j - 2, 0, None)] if len(piv) else np.zeros(n, int)
+        b = piv[np.clip(j - 1, 0, None)] if len(piv) else np.zeros(n, int)
+        return ok & (a >= t - look), a, b
+
+    okh, h1, h2 = last_two(ph, cfg["sr_look"])
+    okl, l1, l2 = last_two(pl, cfg["sr_look"])
+    hh, hl = hi[h2] > hi[h1], lo[l2] > lo[l1]
+    st = np.where(okh & okl & hh & hl, 1.0, np.where(okh & okl & ~hh & ~hl, -1.0, 0.0))
+    _, _, hist = macd(c)
+    hv, hp = hist.values, hist.shift(1).values
+    mom = np.where((hv > 0) & (hv >= hp), 0.5, np.where((hv < 0) & (hv < hp), -0.5, 0.0))
+    r = rsi(c).values
+    okl2, a, b = last_two(pl, cfg["look"])
+    bull = okl2 & (t - b <= cfg["recent"]) & (lo[b] < lo[a]) & (r[b] > r[a] + 2)
+    okh2, a, b = last_two(ph, cfg["look"])
+    bear = okh2 & (t - b <= cfg["recent"]) & (hi[b] > hi[a]) & (r[b] < r[a] - 2)
+    div = np.where(bull, 0.5, np.where(bear, -0.5, 0.0))
+    score = pd.Series(tr + st + mom + div, index=df.index)
+    if cfg["rule"]:  # 주봉·월봉은 그 기간 마지막 거래일에 확정
+        per = daily.index.to_period(cfg["rule"])
+        ends = daily.index.to_series().groupby(per).last()
+        score.index = pd.DatetimeIndex(ends.values[:len(score)])
+    return score
+
+
+def ta_score_history(daily: pd.DataFrame) -> pd.Series:
+    """일별 종합 점수 (월봉×2 + 주봉×1.5 + 일봉×1). 주봉·월봉은 끝난 봉의 점수만 쓴다(다음 날부터 앎)."""
+    idx = daily.index
+    d = tf_score_series(daily, "D").reindex(idx)
+    w = tf_score_series(daily, "W").reindex(idx.union(tf_score_series(daily, "W").index)).ffill().reindex(idx).shift(1)
+    m = tf_score_series(daily, "M").reindex(idx.union(tf_score_series(daily, "M").index)).ffill().reindex(idx).shift(1)
+    return (2 * m + 1.5 * w + d).rename("ta")
