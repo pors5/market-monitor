@@ -32,11 +32,14 @@ cards:
       - {series: BAMLH0A0HYM2, sign: 1}
       - {series: FEAR_GREED, sign: -1}
 
-# 비율 차트 (앞 / 뒤). 오르면 앞쪽이 강하다는 뜻
+# 비율 차트 (앞 / 뒤). 오르면 앞쪽이 강하다는 뜻. 해석 문장은 monitor/signals.py 의 RATIO_MEANING
 ratios:
-  - [QQQ, SPY]
-  - [SCHD, SPY]
-  - [TLT, SPY]
+  - [QQQ, SPY]    # 기술주 쏠림
+  - [SCHD, SPY]   # 배당·가치주 선호
+  - [TLT, SPY]    # 채권 vs 주식
+  - [QQQ, TLT]    # 위험 선호 (기술주 vs 장기채)
+  - [SCHD, QQQ]   # 가치 vs 성장
+  - [HYG, IEF]    # 신용 위험 선호 (하이일드 vs 국채)
 
 # 비율과 다른 계열을 겹쳐 보고 이동 상관계수를 아래에 그린다 (판정 없음)
 overlays:

@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import signals, technical
 from .data import monthly
 
 TEMPLATE = Path(__file__).with_name("template.html")
@@ -75,18 +76,21 @@ def heat_data(ctx, names):
     return {"labels": [ctx.label(n) for n in names], "periods": out}
 
 
-def ratio_data(ctx, pairs, years=5):
+def ratio_data(ctx, pairs, years=10):
+    """비율 차트: 비율·200일선 + 해석(무엇을 뜻하나, 지금 흐름, 과거에 그 흐름이 이어졌나)."""
     out = []
-    for a, b in pairs:
-        if not (ctx.has(a) and ctx.has(b)):
+    for pr in pairs:
+        a, b = (pr["pair"] if isinstance(pr, dict) else pr)
+        info = signals.ratio_info(ctx, a, b)
+        if not info:
             continue
+        if isinstance(pr, dict) and pr.get("meaning"):
+            info["meaning"] = pr["meaning"]
         r = (ctx.level(a) / ctx.level(b)).dropna()
         ma = r.rolling(200).mean()
         cut = r.index >= r.index[-1] - pd.DateOffset(years=years)
-        r, ma = r[cut], ma[cut]
-        chg = (r.iloc[-1] / r.iloc[-min(len(r), 64)] - 1) * 100
-        out.append({"name": f"{a}/{b}", "dates": _dates(r.index), "ratio": _arr(r, 5), "ma200": _arr(ma, 5),
-                    "note": f"최근 3개월 {chg:+.1f}% · 200일선 {'위' if r.iloc[-1] > ma.iloc[-1] else '아래'}"})
+        r, ma = r[cut].resample("W-FRI").last().dropna(), ma[cut].resample("W-FRI").last()
+        out.append({**info, "dates": _dates(r.index), "ratio": _arr(r, 5), "ma200": _arr(ma.reindex(r.index), 5)})
     return out
 
 
@@ -106,25 +110,107 @@ def overlay_series_data(ctx, overlays, years=8):
     return out
 
 
+TF_RULE = {"D": None, "W": "W-FRI", "M": "M"}
+
+
 def _bars(df: pd.DataFrame, rule: str | None) -> list:
-    """[날짜, 시가, 고가, 저가, 종가, 거래량] 목록. rule 이 W/M 이면 주봉·월봉으로 묶는다.
-    봉의 날짜는 그 주·달의 첫 거래일."""
-    if rule:
-        g = df.groupby(df.index.to_period(rule))
-        df = pd.DataFrame({"Open": g["Open"].first(), "High": g["High"].max(), "Low": g["Low"].min(),
-                           "Close": g["Close"].last(), "Volume": g["Volume"].sum(),
-                           "date": g.apply(lambda x: x.index[0])}).set_index("date")
+    """[날짜, 시가, 고가, 저가, 종가, 거래량] 목록. rule 이 W/M 이면 주봉·월봉 (날짜는 그 주·달의 첫 거래일)."""
+    df = technical.resample(df, rule)
     return [[d.strftime("%Y-%m-%d"), _num(o, 2), _num(h, 2), _num(l, 2), _num(c, 2), int(v) if v == v else 0]
             for d, o, h, l, c, v in zip(df.index, df.Open, df.High, df.Low, df.Close, df.Volume)]
 
 
-def candle_data(ctx, daily_years=5) -> dict:
-    """캔들 차트 데이터 (따로 candles.json 으로 저장해 페이지를 가볍게). 일봉은 최근 daily_years년."""
+def _per_bar(s: pd.Series, daily_index: pd.DatetimeIndex, rule, start=None) -> list:
+    """일간 계열을 봉에 맞춘다 (주봉·월봉은 그 기간 마지막 값)."""
+    s = s.reindex(daily_index.union(s.index)).ffill(limit=5).reindex(daily_index)
+    if rule:
+        per = daily_index.to_period(rule)
+        v = s.groupby(per).last()
+        v.index = pd.DatetimeIndex(daily_index.to_series().groupby(per).first().values)
+        s = v
+    if start is not None:
+        s = s[s.index >= start]
+    return _arr(s, 3)
+
+
+def _marks(f: pd.DataFrame, daily_index, rule, start) -> list:
+    """차트에 찍을 신호: 과매도·공포·과열·골든/데드크로스·하락 단계 도달 (붙어 있는 날은 첫날만)."""
+    defs = [
+        (f.rsi < 30, 10, "belowBar", "arrowUp", "buy", "RSI<30"),
+        (f.fg < 25, 21, "belowBar", "circle", "buy", "공포"),
+        ((f.fg > 75) & (f.rsi > 70), 21, "aboveBar", "circle", "caution", "과열"),
+        (f.gc, 30, "belowBar", "arrowUp", "info", "GC"),
+        (f.dc, 30, "aboveBar", "arrowDown", "info", "DC"),
+    ]
+    for th in (0.10, 0.20, 0.30):
+        defs.append(((f.dd <= -th) & (f.dd.shift(1) > -th), 60, "belowBar", "square", "buy", f"−{th * 100:.0f}%"))
+    per = daily_index.to_period(rule) if rule else None
+    first = daily_index.to_series().groupby(per).first() if rule else None
+    out, seen = [], set()
+    ev = []
+    for mask, gap, pos, shape, kind, text in defs:
+        ep = signals.episodes(mask.fillna(False).astype(bool), gap)
+        ev += [(d, pos, shape, kind, text) for d in ep[ep].index]
+    for d, pos, shape, kind, text in sorted(ev, key=lambda x: x[0]):
+        if rule:
+            d = first.get(pd.Period(d, per.freq))
+            if d is None:
+                continue
+        if start is not None and d < start:
+            continue
+        if (d, text) in seen:
+            continue
+        seen.add((d, text))
+        out.append({"time": d.strftime("%Y-%m-%d"), "position": pos, "shape": shape, "kind": kind, "text": text})
+    return out
+
+
+def candle_data(ctx, ta=None, frames=None, m=None, daily_years=5) -> dict:
+    """캔들 차트 데이터 (candles.json). 일봉은 최근 daily_years년.
+    봉마다: 공포탐욕·VIX·주식채권 상관·고점 대비 하락률·SPY 대비 상대강도, 분석 선(채널·추세선·지지저항), 신호 표시."""
     out = {}
     for t, df in ctx.ohlc.items():
-        d = df[df.index >= df.index[-1] - pd.DateOffset(years=daily_years)]
-        out[t] = {"D": _bars(d, None), "W": _bars(df, "W-FRI"), "M": _bars(df, "M")}
+        di = df.index
+        start = di[-1] - pd.DateOffset(years=daily_years)
+        o = {"D": _bars(df[di >= start], None), "W": _bars(df, "W-FRI"), "M": _bars(df, "M"), "ind": {}, "ta": {}, "marks": {}}
+        series = {}
+        if m is not None:
+            series.update({"fg": m["fg"], "vix": m["vix"], "sbc": m["sbc"]})
+        if ctx.has(t):
+            lv = ctx.level(t)
+            series["dd"] = (lv / lv.cummax() - 1) * 100
+            if t != "SPY" and ctx.has("SPY"):
+                rr = (lv / ctx.level("SPY").reindex(lv.index).ffill()).dropna()
+                series["rel"] = rr / rr.iloc[0] * 100
+        f = (frames or {}).get(t)
+        for tf, rule in TF_RULE.items():
+            st = start if tf == "D" else None
+            o["ind"][tf] = {k: _per_bar(v.dropna(), di, rule, st) for k, v in series.items() if v.notna().any()}
+            tt = (ta or {}).get(t, {}).get("tfs", {}).get(tf)
+            if tt:
+                o["ta"][tf] = tt.get("overlay", {})
+            if f is not None:
+                o["marks"][tf] = _marks(f.reindex(di), di, rule, st)
+        out[t] = o
     return out
+
+
+def ta_data(ctx):
+    """상품별 월봉→주봉→일봉 분석. 패턴의 과거 성적은 주식형(SPY·QQQ·SCHD)을 합쳐서, TLT는 따로 잰다."""
+    eq = {t: ctx.ohlc[t] for t in ("SPY", "QQQ", "SCHD") if t in ctx.ohlc}
+    ps_eq = {tf: technical.pattern_stats(eq, tf) for tf in ("W", "D")} if eq else {}
+    ps_tlt = {tf: technical.pattern_stats({"TLT": ctx.ohlc["TLT"]}, tf) for tf in ("W", "D")} if "TLT" in ctx.ohlc else {}
+    out = {}
+    for t, df in ctx.ohlc.items():
+        r = technical.top_down(df, ps_tlt if t == "TLT" else ps_eq)
+        if r:
+            out[t] = r
+    return out, {"주식형 (SPY·QQQ·SCHD 합산)": ps_eq, "TLT": ps_tlt}
+
+
+def _strip_overlay(ta: dict) -> dict:
+    return {t: {**v, "tfs": {tf: {k: x for k, x in d.items() if k != "overlay"} for tf, d in v["tfs"].items()}}
+            for t, v in ta.items()}
 
 
 FG_BANDS = [(25, "극단적 공포", "fear2"), (45, "공포", "fear1"), (56, "중립", "mid"), (76, "탐욕", "greed1"), (101, "극단적 탐욕", "greed2")]
@@ -249,6 +335,8 @@ def _safe(name, fn, default):
 
 def build(ctx, cards, rule_results, rules_cfg, ind_cfg, messages, out_path: Path, wanted=()):
     empty_corr = {"names": {}, "unit": {}, "daily": {"dates": [], "v": {}}, "weekly": {"dates": [], "v": {}}}
+    ta, pstats = _safe("기술적 분석", lambda: ta_data(ctx), ({}, {}))
+    judge, frames, m = _safe("종합 판단", lambda: signals.build_all(ctx, ta), (None, {}, None))
     payload = {
         "updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M KST"),
         "asof": ctx.level("SPY").index[-1].strftime("%Y-%m-%d"),
@@ -266,9 +354,12 @@ def build(ctx, cards, rule_results, rules_cfg, ind_cfg, messages, out_path: Path
         "ratios": _safe("비율 차트", lambda: ratio_data(ctx, ind_cfg["ratios"]), []),
         "overlays": _safe("겹침 차트", lambda: overlay_series_data(ctx, ind_cfg.get("overlays", [])), []),
         "messages": messages,
+        "judge": judge,
+        "ta": _strip_overlay(ta) if ta else {},
+        "pstats": pstats,
     }
     js = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
-    candles = _safe("캔들 차트", lambda: candle_data(ctx), {})
+    candles = _safe("캔들 차트", lambda: candle_data(ctx, ta, frames, m), {})
     out_path.parent.mkdir(parents=True, exist_ok=True)
     (out_path.parent / "candles.json").write_text(json.dumps(candles, separators=(",", ":")), encoding="utf-8")
     html = TEMPLATE.read_text(encoding="utf-8").replace("/*__DATA__*/null", js)

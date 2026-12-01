@@ -181,3 +181,62 @@ def test_fg_replica_and_view_without_cnn():
     ctx.fred["FG_REPLICA"] = r
     v = report.fg_data(ctx)
     assert v["source"] == "직접 계산" and v["cnn"] == [] and v["month"] is not None and len(v["parts"]) == 4
+
+
+def _ohlc(close):
+    c = pd.Series(close, index=pd.bdate_range("2015-01-01", periods=len(close)), dtype=float)
+    return pd.DataFrame({"Open": c.shift(1).fillna(c.iloc[0]), "High": c * 1.01, "Low": c * 0.99, "Close": c, "Volume": 1000.0})
+
+
+def test_pattern_rising_wedge_and_channel():
+    from monitor import technical as T
+    x = np.arange(200, dtype=float)
+    # 오르면서 폭이 줄어드는 지그재그 → 상승 쐐기
+    wedge = np.exp(0.002 * x + (0.06 - 0.00025 * x) * np.sin(x / 4))
+    df = _ohlc(wedge)
+    lh, ll, lc = np.log(df.High.values), np.log(df.Low.values), np.log(df.Close.values)
+    ph, pl = T.pivots(df, 5)
+    p = T.pattern_at(lh, ll, lc, ph, pl, 199, T.TF["D"])
+    assert p and p["kind"] == "rising_wedge"
+    # 폭이 일정한 오름 → 상승 채널
+    chan = np.exp(0.002 * x + 0.05 * np.sin(x / 4))
+    df = _ohlc(chan)
+    lh, ll, lc = np.log(df.High.values), np.log(df.Low.values), np.log(df.Close.values)
+    ph, pl = T.pivots(df, 5)
+    assert T.pattern_at(lh, ll, lc, ph, pl, 199, T.TF["D"])["kind"] == "up_channel"
+
+
+def test_pivots_are_not_known_before_confirmation():
+    from monitor import technical as T
+    piv = np.array([10, 30, 50])
+    assert list(T._known(piv, 52, 5, 120)) == [10, 30]   # 50번 꼭짓점은 55일에야 확정
+    assert list(T._known(piv, 55, 5, 120)) == [10, 30, 50]
+
+
+def test_top_down_runs_on_long_series():
+    from monitor import technical as T
+    rng = np.random.default_rng(1)
+    close = 100 * np.cumprod(1 + rng.normal(0.0004, 0.01, 3000))
+    r = T.top_down(_ohlc(close))
+    assert set(r["tfs"]) == {"M", "W", "D"} and r["label"] and r["setup"]
+    assert all("overlay" in v for v in r["tfs"].values())
+
+
+def test_signal_stats_and_episodes():
+    from monitor import signals as S
+    c = ser([100.0] * 10 + [90.0] + [100.0 + i for i in range(300)])
+    mask = pd.Series(False, index=c.index)
+    mask.iloc[10] = mask.iloc[11] = True
+    assert S.episodes(mask).sum() == 1          # 붙어 있는 이틀은 한 사례
+    f = S.fwd(c, 21)
+    assert f.iloc[10] == pytest.approx(c.iloc[32] / c.iloc[11] - 1)   # 다음 날 종가에 산다
+    st = S.stats(c, mask | (c.index.isin(c.index[50:60])))
+    assert st["days"] == 12 and st["63"]["win"] == 100
+
+
+def test_analog_judge_rule():
+    from monitor import signals as S
+    good = {"eps": 10, "63": {"win": 80, "bwin": 70, "mean": 6.0, "bmean": 3.0}}
+    bad = {"eps": 10, "63": {"win": 60, "bwin": 70, "mean": 1.0, "bmean": 3.0}}
+    few = {"eps": 3, "63": {"win": 90, "bwin": 70, "mean": 9.0, "bmean": 3.0}}
+    assert S.judge(good) == "유리" and S.judge(bad) == "불리" and S.judge(few) == "자료 부족"

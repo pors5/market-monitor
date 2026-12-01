@@ -77,6 +77,39 @@ td.r,th.r{text-align:right}
 .msgs{border-left:3px solid var(--accent);padding:6px 10px;margin:8px 0;font-size:13px}
 .note{font-size:12px;color:var(--muted)}
 details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
+.tabs{display:flex;gap:4px;margin:10px 0 0;border-bottom:1px solid var(--line)}
+.tabs button{font:inherit;font-size:14px;font-weight:600;color:var(--text2);background:none;border:0;border-bottom:2px solid transparent;padding:8px 10px;cursor:pointer}
+.tabs button.on{color:var(--text);border-bottom-color:var(--accent)}
+.sum{margin:0 0 10px;padding-left:18px;font-size:14px}
+.sum li{margin:2px 0}
+.jgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+.jc{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.jc h3{font-size:15px;margin:0 0 4px;display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.jc ul{margin:6px 0 0;padding-left:16px;font-size:13px;color:var(--text2)}
+.jc li{margin:2px 0}
+.chip{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--text2);margin:2px 2px 0 0;white-space:nowrap}
+.chip.p{border-color:var(--ok);color:var(--ok)}
+.chip.n{border-color:var(--hot);color:var(--hot)}
+.vb{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:650;padding:2px 9px;border-radius:999px;color:#fff}
+.vb.buy{background:var(--ok)}.vb.caution{background:var(--warn);color:#1a1a19}.vb.hold{background:var(--na)}
+.card .m{font-size:12px;color:var(--text2);margin-top:6px;line-height:1.45}
+.card .m b{color:var(--text)}
+.rhead{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0}
+.tfgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin-top:10px}
+.tfc{border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+.tfc.on{border-color:var(--accent)}
+.tfc h3{font-size:15px;margin:0 0 4px}
+.tfc .row{font-size:13px;margin:2px 0}
+.tfc .row span{color:var(--text2)}
+.big{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat{font-size:13px;margin:6px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.stat b{font-variant-numeric:tabular-nums}
+.doc h3{font-size:15px;margin:14px 0 4px}
+.doc p,.doc li{font-size:14px;line-height:1.6}
+.doc .k{display:inline-block;min-width:88px;color:var(--text2)}
+.tbl{overflow-x:auto}
+.tbl table{min-width:520px}
+.up{color:var(--ok)}.dn{color:var(--hot)}
 </style>
 </head>
 <body>
@@ -86,13 +119,23 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
   <p id="stamp"></p>
   <p id="missing" class="note"></p>
 </header>
+<div class="tabs" id="tabs"><button data-tab="dash" class="on">대시보드</button><button data-tab="ta">기술적 분석</button><button data-tab="doc">규칙·근거</button></div>
+
+<div class="tab" id="tab-dash">
 <nav>
-  <a href="#s-cards">보조지표</a><a href="#s-fg">공포탐욕</a><a href="#s-chart">차트</a><a href="#s-overlay">겹쳐보기</a><a href="#s-corr">상관관계</a>
-  <a href="#s-heat">히트맵</a><a href="#s-ratio">비율</a><a href="#s-rules">규칙</a><a href="#s-macro">거시</a>
+  <a href="#s-judge">오늘의 판단</a><a href="#s-cards">보조지표</a><a href="#s-fg">공포탐욕</a><a href="#s-ratio">비율</a><a href="#s-overlay">겹쳐보기</a>
+  <a href="#s-corr">상관관계</a><a href="#s-heat">히트맵</a><a href="#s-rules">하락 단계</a><a href="#s-macro">거시</a>
 </nav>
 <div id="msgs"></div>
 
-<section id="s-cards"><h2>나만의 보조지표</h2><p class="sub">작은 선은 최근 흐름입니다. 정의는 config/indicators.yaml</p><div class="cards" id="cards"></div></section>
+<section id="s-judge">
+  <h2>오늘의 판단</h2>
+  <p class="sub">과거 자료로 효과가 확인된 신호만 판정에 씁니다. 투자 권유가 아니라 정해 둔 규칙과 과거 통계의 요약입니다. 근거는 '규칙·근거' 탭.</p>
+  <ul class="sum" id="summary"></ul>
+  <div class="jgrid" id="judge"></div>
+</section>
+
+<section id="s-cards"><h2>나만의 보조지표</h2><p class="sub">카드마다 '무엇을 보나'와 '지금 뜻'을 적었습니다. 아래 칩은 이 지표가 어느 상품 쪽으로 기우는지(▲ 늘림 쪽, ▼ 줄임 쪽)입니다.</p><div class="cards" id="cards"></div></section>
 
 <section id="s-fg">
   <h2>공포탐욕지수</h2><p class="sub">0 극단적 공포 ~ 100 극단적 탐욕. CNN 값. 아래 범례의 '직접 계산'을 누르면 시장 데이터로 계산한 값을 겹쳐 봅니다.</p>
@@ -103,14 +146,7 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
   <a class="fg-link" href="https://edition.cnn.com/markets/fear-and-greed" target="_blank" rel="noopener">CNN에서 보기 ↗</a>
 </section>
 
-<section id="s-chart">
-  <h2>차트</h2><p class="sub">두 손가락으로 확대·축소, 옆으로 끌어 이동. 길게 누르면 그날 값. 실제 거래 가격(배당 미조정), 달러.</p>
-  <div class="ctrl" id="lw-t"></div>
-  <div class="ctrl" id="lw-tf"></div>
-  <div class="ctrl" id="lw-opt"></div>
-  <div class="lw-wrap"><div id="lw"></div><div class="lw-legend" id="lw-legend"></div></div>
-  <p class="note" id="lw-note"></p>
-</section>
+<section id="s-ratio"><h2>비율 차트 (상대강도)</h2><p class="sub">두 상품 가격을 나눈 값. 오르면 앞쪽이 더 강하다는 뜻. 점선은 200일 평균. '과거엔'은 지금과 같은 흐름이었던 날 뒤 3개월 결과입니다.</p><div class="ctrl" id="ratio-period"></div><div id="ratios"></div><div id="overlays"></div></section>
 
 <section id="s-overlay">
   <h2>겹쳐보기</h2><p class="sub">기간 시작을 0%로 맞춘 누적 수익률 (배당 재투자). 범례를 누르면 켜고 끕니다.</p>
@@ -133,13 +169,43 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
   <div class="chart tall" id="heat"></div>
 </section>
 
-<section id="s-ratio"><h2>비율 차트 (상대강도)</h2><p class="sub">오르면 앞쪽이 더 강하다는 뜻. 점선은 200일 평균.</p><div id="ratios"></div><div id="overlays"></div></section>
-
 <section id="s-rules"><h2>하락 단계 규칙</h2><p class="sub" id="rules-sub"></p><div id="rules"></div></section>
 
 <section id="s-macro"><h2>거시지표</h2><p class="sub">변화는 약 한 달 전 대비</p><table id="macro"></table></section>
+</div>
 
-<p class="note">개인 참고용 자료입니다. 투자 자문이 아니며, 규칙은 과거 데이터로 사용자가 정한 것입니다. 공포탐욕지수는 CNN이 자동 접근을 막아 비어 있을 수 있습니다.</p>
+<div class="tab" id="tab-ta" hidden>
+<section>
+  <h2>기술적 분석</h2>
+  <p class="sub">큰 그림(월봉)에서 시작해 주봉, 일봉으로 좁혀 봅니다. 규칙 설명은 '규칙·근거' 탭.</p>
+  <div class="ctrl" id="ta-t"></div>
+  <div id="ta-sum"></div>
+  <div class="tfgrid" id="ta-tf"></div>
+</section>
+<section id="s-chart">
+  <h2>차트</h2><p class="sub">두 손가락으로 확대·축소, 옆으로 끌어 이동. 길게 누르면 그날 값. 실제 거래 가격(배당 미조정), 달러. 아래 칸은 같은 날짜로 맞춰진 보조지표입니다.</p>
+  <div class="ctrl" id="lw-tf"></div>
+  <div class="ctrl" id="lw-opt"></div>
+  <div class="ctrl" id="lw-pane"></div>
+  <div class="lw-wrap" id="lw-wrap"><div id="lw"></div><div class="lw-legend" id="lw-legend"></div></div>
+  <p class="note" id="lw-note"></p>
+</section>
+<section>
+  <h2>오늘 켜진 신호</h2><p class="sub">이 상품에 지금 켜져 있는 조건과, 과거에 같은 조건이 켜진 뒤의 결과입니다. 괄호 안은 아무 날이나 샀을 때(평소)입니다.</p>
+  <div id="ta-sig"></div>
+</section>
+<section>
+  <h2>과거 비슷한 날</h2><p class="sub">추세(200일선)·RSI·심리(공포탐욕/VIX)·하락폭이 오늘과 같았던 날들의 이후 결과입니다.</p>
+  <div id="ta-an"></div>
+</section>
+</div>
+
+<div class="tab" id="tab-doc" hidden>
+<div id="doc"></div>
+</div>
+
+<p class="note">개인 참고용 자료입니다. 투자 자문이 아니며, 규칙과 통계는 과거 데이터로 만든 것이라 앞으로도 같다는 보장이 없습니다.</p>
+
 </main>
 
 <script>
@@ -185,11 +251,43 @@ function spark(vals){
   const zero = lo < 0 && hi > 0 ? `<line x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}" stroke="${css('--line')}" stroke-dasharray="3 3"/>` : '';
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${zero}<polyline points="${pts}" fill="none" stroke="${css('--accent')}" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
 }
+// 카드 종류별 쉬운 설명: what = 무엇을 보나, read(c) = 지금 값이 뜻하는 것
+const HELP = {
+  cpi_regime: {group: null,
+    what: '최근 3개월 물가 상승 속도(1년으로 환산)와 지난 1년 상승률을 비교합니다. 3개월 쪽이 더 빠르면 물가가 다시 빨라지는 <b>가속</b>, 느리면 <b>둔화</b>입니다.',
+    read: c => c.status === '가속'
+      ? '물가가 다시 빨라지는 중. 금리 인하가 늦어질 수 있어 장기채·성장주에 부담이라고 흔히 봅니다. 다만 2002년 이후 자료에선 가속·둔화에 따른 이후 수익 차이가 작아 판정에는 쓰지 않습니다.'
+      : '물가가 식는 중. 금리 인하 기대에 장기채·성장주에 우호적이라고 흔히 봅니다. 다만 과거 자료상 차이가 작아 판정에는 쓰지 않습니다.'},
+  drawdown_stage: {group: 'tier', only: ['SSO', 'QLD', 'CASH'],
+    what: 'SPY·QQQ가 최고점에서 얼마나 내려왔는지입니다. 정해 둔 단계(−10·−20·−30·−40%)에 닿으면 대기자금을 2배 상품에 나눠 넣는 <b>내 규칙</b>의 기준입니다.',
+    read: c => c.status === '투입 단계' ? '첫 단계 이상 내려온 상태. 규칙상 대기자금을 정해 둔 비율만큼 넣는 구간입니다(아래 \'하락 단계 규칙\' 칸).' : '아직 첫 단계 전. 규칙상 할 일은 없습니다.'},
+  rolling_corr: {group: 'hedge', only: ['TLT', 'CASH'],
+    what: '최근 60일 동안 SPY와 TLT가 같은 방향(+)으로 움직였는지 반대(−)로 움직였는지입니다. 마이너스일수록 주식이 빠질 때 채권이 올라 손실을 줄여 줍니다.',
+    read: c => { const v = parseFloat(c.value); return v < -0.3 ? '반대로 움직이는 중 → 주식이 빠질 때 TLT가 막아 줄 가능성이 높습니다. 과거 이런 때 주식이 3개월에 5% 넘게 빠지면 TLT가 81% 확률로 올랐습니다.'
+      : v > 0 ? '같이 움직이는 중 → 주식이 빠질 때 TLT도 같이 빠지기 쉽습니다(2022년처럼). 과거 상관이 +0.3을 넘을 땐 TLT가 오른 경우가 12%뿐. 방어는 현금 쪽이 낫습니다.'
+      : '관계가 약한 중간 상태 → TLT의 방어 효과가 애매합니다.'; }},
+  leverage_efficiency: {group: 'trend', only: ['SSO', 'QLD'],
+    what: '2배 상품이 최근 1년 동안 실제로 \'기초지수 수익 × 2\'만큼 벌었는지입니다. 마이너스면 오르내림이 심해 2배가 손해를 본 것(변동성 손실)입니다.',
+    read: c => { const v = parseFloat(c.value); return v < -10 ? '손실이 큰 편. 오르내림이 심한 장에선 2배를 오래 들고 있을수록 불리했습니다.' : v < 0 ? '약간 손해. 2배 상품의 정상적인 비용 수준입니다.' : '오히려 이득. 꾸준히 오르는 장에선 2배가 2배 넘게 벌기도 합니다.'; }},
+  zscore_composite: {group: 'fear',
+    what: 'VIX(변동성)·하이일드 스프레드·공포탐욕지수를 각각 최근 3년 평균과 비교해 \'평소보다 얼마나 겁먹었나\'를 점수로 만든 뒤 평균한 값입니다. +1 이상이면 공포, −1 이하면 탐욕입니다.',
+    read: c => { const v = parseFloat(c.value); return v > 1 ? '평소보다 크게 겁먹은 상태. 과거엔 이런 때 산 쪽이 이후 1년 수익이 좋았지만, 그 전에 더 빠지는 경우도 흔했습니다.' : v < -1 ? '평소보다 낙관적인 상태. 과거엔 이후 3개월 수익이 평소보다 낮은 편이었습니다.' : '평소 수준의 심리입니다.'; }},
+};
+const PNAME = {SPY:'SPY', QQQ:'QQQ', SCHD:'SCHD', TLT:'TLT', SSO:'SSO', QLD:'QLD', CASH:'대기자금'};
+function tiltChips(gid, only){
+  const g = D.judge && D.judge.groups.find(x => x.id === gid);
+  if (!g) return '';
+  const on = Object.entries(g.tilt).filter(([t, v]) => v && (!only || only.includes(t)));
+  return on.length ? on.map(([t, v]) => `<span class="chip ${v > 0 ? 'p' : 'n'}">${PNAME[t]} ${v > 0 ? '▲' : '▼'}</span>`).join('') : '<span class="chip">기울기 없음</span>';
+}
 function drawCards(){
-  document.getElementById('cards').innerHTML = D.cards.map(c => `
-    <div class="card"><div class="t">${esc(c.title)}</div>
+  document.getElementById('cards').innerHTML = D.cards.map(c => {
+    const h = HELP[c.type];
+    return `<div class="card"><div class="t">${esc(c.title)}</div>
       <div><span class="v">${esc(c.value)}</span>${c.status ? `<span class="badge"><i style="background:${toneColor(c.tone)}"></i>${toneIcon[c.tone]||''} ${esc(c.status)}</span>` : ''}</div>
-      <div class="d">${esc(c.detail)}</div>${spark(c.spark)}</div>`).join('');
+      <div class="d">${esc(c.detail)}</div>${spark(c.spark)}
+      ${h ? `<div class="m"><b>무엇을 보나</b> ${h.what}</div><div class="m"><b>지금 뜻</b> ${h.read(c)}</div>${h.group ? `<div class="m">${tiltChips(h.group, h.only)}</div>` : ''}` : ''}
+    </div>`; }).join('');
 }
 
 // ---------- 공포탐욕지수
@@ -315,13 +413,32 @@ function drawHeat(){
 }
 
 // ---------- 비율·겹침
+const RP = {p: '5Y'};
+const sgn = v => v == null ? '-' : (v > 0 ? '+' : '') + v.toFixed(1);
+function ratioRead(r){
+  const h = r.hist['63'];
+  if (!h) return '';
+  const d = h.win - h.bwin;
+  const tail = Math.abs(d) < 5 ? '→ 이 흐름만으로는 앞으로를 점치기 어렵습니다.'
+    : d > 0 ? `→ 과거엔 이런 흐름이 이어지는 편이었습니다.` : `→ 과거엔 오히려 되돌아가는 편이었습니다.`;
+  return `과거엔 지금 같은 흐름일 때 3개월 뒤 <b>${r.a}</b>가 ${r.b}보다 나았던 비율 <b>${h.win}%</b> (평소 ${h.bwin}%), 평균 차이 ${sgn(h.mean)}%p (평소 ${sgn(h.bmean)}%p) ${tail}`;
+}
 function drawRatios(){
   const box = document.getElementById('ratios'); box.innerHTML = '';
+  buttons(document.getElementById('ratio-period'), [['1Y', '1Y'], ['3Y', '3Y'], ['5Y', '5Y'], ['10Y', '10Y']], 'p', RP, drawRatios);
+  const yrs = {'1Y': 1, '3Y': 3, '5Y': 5, '10Y': 10}[RP.p];
   D.ratios.forEach((r, i) => {
-    box.insertAdjacentHTML('beforeend', `<h3 style="font-size:15px;margin:12px 0 0">${esc(r.name)}</h3><p class="sub">${esc(r.note)}</p><div class="chart" style="height:240px" id="ratio${i}"></div>`);
+    const n = r.dates.length, last = new Date(r.dates[n - 1]); last.setFullYear(last.getFullYear() - yrs);
+    const k = last.toISOString().slice(0, 10), st = Math.max(0, r.dates.findIndex(x => x >= k));
+    const chg = Object.entries(r.chg).map(([p, v]) => `<span class="chip ${v > 0 ? 'p' : v < 0 ? 'n' : ''}">${p} ${sgn(v)}%</span>`).join('');
+    box.insertAdjacentHTML('beforeend', `<h3 style="font-size:15px;margin:14px 0 2px">${esc(r.name)} <span class="note">${esc(r.state)}</span></h3>
+      <p class="sub" style="margin:0 0 4px">${esc(r.meaning)}</p>
+      <div class="rhead">${chg}<span class="chip">5년 중 위치 ${r.pct5y}%</span><span class="chip">200일선 ${r.above ? '위' : '아래'}</span></div>
+      <p class="note" style="margin:2px 0 4px">${ratioRead(r)}</p>
+      <div class="chart" style="height:220px" id="ratio${i}"></div>`);
     Plotly.react('ratio' + i, [
-      {x:r.dates, y:r.ratio, type:'scatter', mode:'lines', name:r.name, line:{width:2, color:css('--accent')}, hovertemplate:'%{y:.4f}'},
-      {x:r.dates, y:r.ma200, type:'scatter', mode:'lines', name:'200일 평균', line:{width:1.5, dash:'dot', color:css('--muted')}, hovertemplate:'%{y:.4f}'}],
+      {x:r.dates.slice(st), y:r.ratio.slice(st), type:'scatter', mode:'lines', name:r.name, line:{width:2, color:css('--accent')}, hovertemplate:'%{y:.4f}'},
+      {x:r.dates.slice(st), y:r.ma200.slice(st), type:'scatter', mode:'lines', name:'200일 평균', line:{width:1.5, dash:'dot', color:css('--muted')}, hovertemplate:'%{y:.4f}'}],
       baseLayout({showlegend:false}), CFG);
   });
   const ob = document.getElementById('overlays'); ob.innerHTML = '';
@@ -339,9 +456,12 @@ function drawRatios(){
   });
 }
 
-// ---------- 캔들 차트 (TradingView lightweight-charts)
+// ---------- 캔들 차트 (TradingView lightweight-charts) + 아래 보조지표 칸
 const LW = window.LightweightCharts;
-const CH = {t: (D.candleTickers || [])[0] || 'SPY', tf: 'D', type: 'candle', ma: {20: true, 60: true, 120: false}, rsi: false};
+const TA = {t: (D.candleTickers || [])[0] || 'SPY'};
+const CH = {tf: 'D', type: 'candle', ma: {20: true, 60: true, 120: false}, ta: true, marks: true,
+            panes: {rsi: true, macd: false, fg: true, vix: false, dd: false, sbc: false, rel: false}};
+const PANES = [['rsi', 'RSI'], ['macd', 'MACD'], ['fg', '공포탐욕'], ['vix', 'VIX'], ['dd', '고점 대비'], ['sbc', '주식·채권 상관'], ['rel', 'SPY 대비 강도']];
 const MA_COLOR = {20: 3, 60: 6, 120: 1};  // 팔레트 칸 번호
 let CANDLES = null, lwChart = null;
 
@@ -350,6 +470,7 @@ function sma(v, n){
   for (let i = 0; i < v.length; i++){ sum += v[i]; if (i >= n) sum -= v[i - n]; if (i >= n - 1) out[i] = sum / n; }
   return out;
 }
+function ema(v, n){ const k = 2 / (n + 1), out = []; let e = null; v.forEach(x => { e = e == null ? x : x * k + e * (1 - k); out.push(e); }); return out; }
 function rsi14(v){
   const out = new Array(v.length).fill(null); let ag = 0, al = 0;
   for (let i = 1; i < v.length; i++){
@@ -370,28 +491,32 @@ async function loadCandles(){
 }
 
 function lwButtons(){
-  buttons(document.getElementById('lw-t'), (D.candleTickers || []).map(t => [t, t]), 't', CH, drawLW);
-  buttons(document.getElementById('lw-tf'), [['일봉', 'D'], ['주봉', 'W'], ['월봉', 'M']], 'tf', CH, drawLW);
+  buttons(document.getElementById('lw-tf'), [['월봉', 'M'], ['주봉', 'W'], ['일봉', 'D']], 'tf', CH, () => { drawLW(); drawTFcards(); });
   const opt = document.getElementById('lw-opt'); opt.innerHTML = '';
-  const tog = (label, on, fn) => {
+  const tog = (box, label, on, fn) => {
     const b = document.createElement('button'); b.textContent = label; b.className = on ? 'on' : '';
-    b.onclick = () => { fn(); lwButtons(); drawLW(); }; opt.appendChild(b);
+    b.onclick = () => { fn(); lwButtons(); drawLW(); }; box.appendChild(b);
   };
-  tog(CH.type === 'candle' ? '캔들 ⇄ 선' : '선 ⇄ 캔들', false, () => { CH.type = CH.type === 'candle' ? 'line' : 'candle'; });
-  [20, 60, 120].forEach(n => tog(`${n}이평`, CH.ma[n], () => { CH.ma[n] = !CH.ma[n]; }));
-  tog('RSI', CH.rsi, () => { CH.rsi = !CH.rsi; });
+  tog(opt, CH.type === 'candle' ? '캔들 ⇄ 선' : '선 ⇄ 캔들', false, () => { CH.type = CH.type === 'candle' ? 'line' : 'candle'; });
+  [20, 60, 120].forEach(n => tog(opt, `${n}이평`, CH.ma[n], () => { CH.ma[n] = !CH.ma[n]; }));
+  tog(opt, '분석선', CH.ta, () => { CH.ta = !CH.ta; });
+  tog(opt, '신호 표시', CH.marks, () => { CH.marks = !CH.marks; });
+  const pb = document.getElementById('lw-pane'); pb.innerHTML = '<span class="note">아래 칸:</span>';
+  PANES.forEach(([k, label]) => tog(pb, label, CH.panes[k], () => { CH.panes[k] = !CH.panes[k]; }));
 }
 
 function drawLW(){
   if (!CANDLES || !LW) return;
-  const bars = (CANDLES[CH.t] || {})[CH.tf] || [];
+  const C = CANDLES[TA.t] || {}, bars = C[CH.tf] || [];
   if (lwChart){ lwChart.remove(); lwChart = null; }
+  const on = PANES.filter(([k]) => CH.panes[k] && (k === 'rsi' || k === 'macd' || ((C.ind || {})[CH.tf] || {})[k]));
+  const wrap = document.getElementById('lw-wrap');
+  wrap.style.height = (380 + 96 * on.length) + 'px';
   const el = document.getElementById('lw');
   const up = css('--up'), down = css('--down');
   const chart = LW.createChart(el, {
     autoSize: true,
-    layout: {background: {type: 'solid', color: 'transparent'}, textColor: css('--text2'), fontSize: 11,
-             panes: {separatorColor: css('--line')}},
+    layout: {background: {type: 'solid', color: 'transparent'}, textColor: css('--text2'), fontSize: 11, panes: {separatorColor: css('--line')}},
     grid: {vertLines: {color: css('--grid')}, horzLines: {color: css('--grid')}},
     rightPriceScale: {borderColor: css('--line')},
     timeScale: {borderColor: css('--line'), rightOffset: 3},
@@ -415,15 +540,58 @@ function drawLW(){
     const s = chart.addSeries(LW.LineSeries, {color: pal()[MA_COLOR[n]], lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false});
     s.setData(bars.map((b, i) => m[i] == null ? {time: b[0]} : {time: b[0], value: m[i]}));
   });
-  let rv = null;
-  if (CH.rsi){
-    rv = rsi14(closes);
-    const rs = chart.addSeries(LW.LineSeries, {color: css('--accent'), lineWidth: 1, priceLineVisible: false}, 1);
-    rs.setData(bars.map((b, i) => rv[i] == null ? {time: b[0]} : {time: b[0], value: rv[i]}));
-    [70, 30].forEach(p => rs.createPriceLine({price: p, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false}));
-    try { chart.panes()[1].setHeight(90); } catch (e) {}
+  // 분석선: 패턴 윗선·아랫선(실선), 회귀 채널(점선), 지지·저항(가로선)
+  const ov = (C.ta || {})[CH.tf];
+  if (CH.ta && ov){
+    const first = bars.length ? bars[0][0] : '';
+    ov.lines.forEach(l => {
+      const s = chart.addSeries(LW.LineSeries, {color: l.kind === 'pattern' ? pal()[1] : css('--muted'), lineWidth: l.kind === 'pattern' ? 2 : 1,
+        lineStyle: l.kind === 'pattern' ? 0 : 2, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false,
+        autoscaleInfoProvider: () => null});  // 선이 멀리 뻗어도 가격 축은 캔들에 맞춘다
+      s.setData(l.pts.filter(p => p[0] >= first).map(p => ({time: p[0], value: p[1]})));
+    });
+    ov.levels.forEach(v => main.createPriceLine({price: v.price, color: v.side === '지지' ? css('--ok') : css('--hot'), lineWidth: 1, lineStyle: 1,
+      axisLabelVisible: true, title: `${v.side} ${v.touch}`}));
   }
-  const n = bars.length, show = {D: 120, W: 104, M: 120}[CH.tf];
+  if (CH.marks && LW.createSeriesMarkers){
+    const col = {buy: css('--ok'), caution: css('--warn'), info: css('--text2')};
+    const mk = ((C.marks || {})[CH.tf] || []).map(m => ({time: m.time, position: m.position, shape: m.shape, color: col[m.kind], text: m.text}));
+    try { LW.createSeriesMarkers(main, mk); } catch (e) {}
+  }
+  // 아래 칸들
+  const ind = (C.ind || {})[CH.tf] || {};
+  const paneVals = {};
+  const line = (pi, vals, color, opts) => {
+    const s = chart.addSeries(LW.LineSeries, Object.assign({color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true}, opts || {}), pi);
+    s.setData(bars.map((b, i) => vals[i] == null ? {time: b[0]} : {time: b[0], value: vals[i]}));
+    return s;
+  };
+  on.forEach(([k, label], j) => {
+    const pi = j + 1;
+    let vals;
+    if (k === 'rsi'){
+      vals = rsi14(closes);
+      const s = line(pi, vals, css('--accent'));
+      [70, 30].forEach(p => s.createPriceLine({price: p, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false}));
+    } else if (k === 'macd'){
+      const e12 = ema(closes, 12), e26 = ema(closes, 26), m = e12.map((x, i) => x - e26[i]), sig = ema(m, 9);
+      vals = m.map((x, i) => x - sig[i]);
+      const h = chart.addSeries(LW.HistogramSeries, {priceLineVisible: false, lastValueVisible: false}, pi);
+      h.setData(bars.map((b, i) => ({time: b[0], value: vals[i], color: (vals[i] >= 0 ? up : down) + '99'})));
+      line(pi, m, css('--text2'), {lineWidth: 1});
+    } else {
+      vals = ind[k] || [];
+      const color = {fg: pal()[4], vix: pal()[7], dd: css('--hot'), sbc: pal()[6], rel: pal()[2]}[k];
+      const s = line(pi, vals, color);
+      if (k === 'fg') [25, 75].forEach(p => s.createPriceLine({price: p, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false}));
+      if (k === 'vix') s.createPriceLine({price: 30, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false});
+      if (k === 'sbc') [0, -0.3].forEach(p => s.createPriceLine({price: p, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false}));
+      if (k === 'dd') [-10, -20, -30].forEach(p => s.createPriceLine({price: p, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false}));
+    }
+    paneVals[label] = vals;
+  });
+  try { chart.panes().forEach((p, i) => { if (i > 0) p.setHeight(88); }); } catch (e) {}
+  const n = bars.length, show = {D: 160, W: 156, M: 180}[CH.tf];
   if (n) chart.timeScale().setVisibleLogicalRange({from: Math.max(0, n - show), to: n + 2});
   // 범례: 십자선이 있으면 그 봉, 없으면 마지막 봉
   const idx = new Map(bars.map((b, i) => [b[0], i]));
@@ -433,14 +601,19 @@ function drawLW(){
     if (!b) { box.textContent = ''; return; }
     const prev = i > 0 ? bars[i - 1][4] : b[1], chg = (b[4] / prev - 1) * 100;
     const mas = Object.keys(maVals).map(k => `${k}이평 ${fmt(maVals[k][i])}`).join(' · ');
+    const pv = Object.entries(paneVals).map(([k, v]) => `${k} ${v[i] == null ? '-' : v[i].toFixed(k === '주식·채권 상관' ? 2 : 1)}`).join(' · ');
     box.innerHTML =
-      `<b>${CH.t}</b> ${tfName} ${b[0]}<br>시 ${fmt(b[1])} 고 ${fmt(b[2])} 저 ${fmt(b[3])} 종 ` +
+      `<b>${TA.t}</b> ${tfName} ${b[0]}<br>시 ${fmt(b[1])} 고 ${fmt(b[2])} 저 ${fmt(b[3])} 종 ` +
       `<b style="color:${chg >= 0 ? up : down}">${fmt(b[4])} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)</b>` +
-      `<br>거래량 ${fmtVol(b[5])}${mas ? ' · ' + mas : ''}${rv ? ` · RSI ${rv[i] == null ? '-' : rv[i].toFixed(0)}` : ''}`;
+      `<br>거래량 ${fmtVol(b[5])}${mas ? ' · ' + mas : ''}${pv ? '<br>' + pv : ''}`;
   };
   chart.subscribeCrosshairMove(p => legend(p && p.time != null ? idx.get(tKey(p.time)) : n - 1));
   legend(n - 1);
-  document.getElementById('lw-note').textContent = CH.tf === 'D' ? '일봉은 최근 5년, 주봉·월봉은 상장 이후 전체입니다.' : '';
+  const notes = [];
+  if (CH.tf === 'D') notes.push('일봉은 최근 5년, 주봉·월봉은 상장 이후 전체.');
+  if (CH.ta && ov) notes.push('주황 실선: 고점·저점을 이은 추세선(패턴), 회색 점선: 회귀 채널(±2표준편차), 가로선: 가까운 지지(초록)·저항(빨강), 숫자는 닿은 횟수.');
+  if (CH.marks) notes.push('표시: ▲RSI<30 과매도, ●공포 극단적 공포, ●과열, ■ −10/−20/−30% 하락 단계 도달, GC/DC 골든·데드크로스.');
+  document.getElementById('lw-note').textContent = notes.join(' ');
   lwChart = chart;
 }
 
@@ -473,6 +646,198 @@ function drawMacro(){
     D.macro.map(m => `<tr><td>${esc(m.name)}</td><td class="r">${esc(m.value)}</td><td class="r">${esc(m.chg)}</td><td class="r">${esc(m.date)}</td></tr>`).join('');
 }
 
+// ---------- 탭
+function showTab(id){
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
+  document.querySelectorAll('.tab').forEach(t => t.hidden = t.id !== 'tab-' + id);
+  // 숨겨져 있던 Plotly 차트는 폭이 0이라 다시 맞춘다
+  document.querySelectorAll('#tab-' + id + ' .js-plotly-plot').forEach(gd => { try { Plotly.Plots.resize(gd); } catch (_) {} });
+  if (id === 'ta' && !lwChart) drawLW();
+  try { localStorage.setItem('mm-tab', id); } catch (_) {}
+  scrollTo(0, 0);
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+
+// ---------- 오늘의 판단
+const GSHORT = {fear: '공포·과열', trend: '추세', tier: '하락 단계', hedge: '채권 방어', rel: '상대강도', ta: '기술적'};
+const winTxt = (s, h) => s && s[h] ? `${HN[h]} 뒤 오른 비율 <b>${s[h].win}%</b> (평소 ${s[h].bwin}%), 평균 <b>${sgn(s[h].mean)}%</b> (평소 ${sgn(s[h].bmean)}%)` : '';
+const HN = {'21': '1개월', '63': '3개월', '252': '12개월'};
+function analogTxt(a){
+  if (!a || !a.stats) return '<span class="note">과거 비슷한 날: 자료 부족</span>';
+  const s = a.stats;
+  return `과거 비슷한 날 (${a.used.join('·')} 같음, ${s.days}일·${s.eps}번): ${winTxt(s, '63')} → <b>${a.judge}</b>`;
+}
+function drawJudge(){
+  const J = D.judge;
+  if (!J){ document.getElementById('judge').innerHTML = '<p class="note">판단을 계산하지 못했습니다.</p>'; return; }
+  document.getElementById('summary').innerHTML = J.summary.map(s => `<li>${esc(s)}</li>`).join('');
+  document.getElementById('judge').innerHTML = J.combine.rows.map(r => `
+    <div class="jc"><h3>${esc(r.name)} <span class="vb ${r.tone}">${esc(r.verdict)}</span>${r.tags.map(t => `<span class="chip">${esc(t)}</span>`).join('')}</h3>
+      <ul>${r.why.filter(Boolean).map(w => `<li>${esc(w)}</li>`).join('')}</ul>
+      ${r.notes.length ? `<ul>${r.notes.map(w => `<li>참고 · ${esc(w)}</li>`).join('')}</ul>` : ''}
+      ${r.analog ? `<ul><li>참고 · ${analogTxt(r.analog)}</li></ul>` : ''}
+      <div style="margin-top:6px">${Object.entries(r.tilt).filter(([, v]) => v).map(([g, v]) => `<span class="chip ${v > 0 ? 'p' : 'n'}">${GSHORT[g] || g} ${v > 0 ? '▲' : '▼'}</span>`).join('') || '<span class="chip">지표 의견 없음</span>'}</div>
+    </div>`).join('');
+}
+
+// ---------- 기술적 분석 탭
+function drawTA(){
+  buttons(document.getElementById('ta-t'), (D.candleTickers || []).map(t => [t, t]), 't', TA, () => { drawTA(); drawLW(); });
+  const a = D.ta[TA.t];
+  const sum = document.getElementById('ta-sum');
+  if (!a){ sum.innerHTML = '<p class="note">분석 자료가 없습니다.</p>'; document.getElementById('ta-tf').innerHTML = ''; }
+  else {
+    sum.innerHTML = `<div class="stat"><span class="big">${a.total > 0 ? '+' : ''}${a.total}</span> 점 · <b>${esc(a.label)}</b>
+      <span class="note">(월봉×2 + 주봉×1.5 + 일봉×1. +6 이상 강한 상승 우위 ~ −6 이하 강한 하락 우위)</span>
+      <ul style="margin:6px 0 0;padding-left:18px">${a.setup.map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>`;
+    drawTFcards();
+  }
+  const sig = (D.judge && D.judge.signals[TA.t]) || [];
+  const onS = sig.filter(s => s.on);
+  document.getElementById('ta-sig').innerHTML = onS.length ? onS.map(s => `<div class="stat"><b>${esc(s.name)}</b>
+      <span class="chip ${s.side === 'buy' ? 'p' : s.side === 'caution' ? 'n' : ''}">${s.side === 'buy' ? '과거 매수 우호' : s.side === 'caution' ? '주의' : '상태'}</span><br>
+      ${winTxt(s, '63')}<br>${winTxt(s, '252')}<br>
+      <span class="note">독립 사례 ${s.eps}번 (첫날만 보면 3개월 뒤 오른 비율 ${s['63'] && s['63'].fwin != null ? s['63'].fwin + '%' : '-'}) · 산 뒤 3개월 안에 보통 ${s.worst ? s.worst.med + '%' : '-'}, 나쁠 땐 ${s.worst ? s.worst.p10 + '%' : '-'}까지 빠짐</span></div>`).join('')
+    : '<p class="note">지금 켜진 신호가 없습니다.</p>';
+  const an = D.judge && D.judge.combine.rows.find(r => r.id === TA.t);
+  const wk = D.judge && D.judge.walk[TA.t];
+  document.getElementById('ta-an').innerHTML = an && an.analog ? `<div class="stat">오늘 상태: ${an.analog.state.map(esc).join(' · ')}<br>
+      ${an.analog.stats ? `같은 조건(${an.analog.used.join('·')}) ${an.analog.stats.days}일, 독립 사례 ${an.analog.stats.eps}번<br>${winTxt(an.analog.stats, '21')}<br>${winTxt(an.analog.stats, '63')}<br>${winTxt(an.analog.stats, '252')}<br>판단: <b>${an.analog.judge}</b> (3개월 오른 비율이 평소보다 5%p 넘게 높고 평균도 1%p 넘게 높으면 '유리')` : '같은 날이 너무 적습니다.'}</div>
+      ${wk ? `<div class="stat">이 방식이 실제로 통했나 (그날까지의 자료만 써서 ${wk.from}부터 검증, 3개월 뒤 결과):<br>${wk.rows.map(r => `'${r.judge}'였던 날 ${r.days}일: 평균 ${sgn(r.mean)}%, 오른 비율 ${r.win}%`).join('<br>')}<br><span class="note">전체 평균 ${sgn(wk.base.mean)}%, 오른 비율 ${wk.base.win}%. '유리'가 평소보다 좋고 '불리'가 나빠야 쓸모 있는 방식입니다.</span></div>` : ''}`
+    : '<p class="note">자료가 없습니다.</p>';
+}
+function drawTFcards(){
+  const a = D.ta[TA.t];
+  if (!a) return;
+  const box = document.getElementById('ta-tf');
+  box.innerHTML = ['M', 'W', 'D'].filter(tf => a.tfs[tf]).map(tf => { const v = a.tfs[tf]; return `
+    <div class="tfc ${CH.tf === tf ? 'on' : ''}" data-tf="${tf}"><h3>${v.name} <span class="note">${v.date} 기준 · 점수 ${v.score > 0 ? '+' : ''}${v.score}</span></h3>
+      <div class="row"><span>추세</span> <b>${esc(v.trend)}</b> · <span>구조</span> ${esc(v.structure)}</div>
+      <div class="row"><span>힘</span> ${esc(v.momentum)} · <span>RSI</span> ${v.rsi} ${esc(v.rsiZone)}</div>
+      ${v.pattern ? `<div class="row"><span>모양</span> <b>${esc(v.pattern.text)}</b></div><div class="row note">${esc(v.pattern.meaning)}${v.pattern.hist ? '<br>' + esc(v.pattern.hist) : ''}</div>` : ''}
+      ${v.channel ? `<div class="row"><span>채널</span> ${esc(v.channel.text)}</div>` : ''}
+      <div class="row"><span>지지</span> ${v.support ? v.support.price + ' (' + v.support.touch + '번)' : '-'} · <span>저항</span> ${v.resist ? v.resist.price + ' (' + v.resist.touch + '번)' : '-'}</div>
+      ${v.divergence ? `<div class="row"><b>${v.divergence === 'bull' ? '상승 다이버전스' : '하락 다이버전스'}</b></div>` : ''}
+      <details><summary>판단 근거 전체</summary><ul style="padding-left:16px;font-size:12px">${v.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul></details>
+    </div>`; }).join('');
+  box.querySelectorAll('.tfc').forEach(el => el.onclick = e => { if (e.target.closest('details')) return; CH.tf = el.dataset.tf; lwButtons(); drawLW(); drawTFcards(); });
+}
+
+// ---------- 규칙·근거 탭
+const DOC = {t: 'SPY'};
+function sigTable(t){
+  const rows = (D.judge && D.judge.signals[t]) || [];
+  const cell = (s, h) => s[h] ? `<td class="r">${sgn(s[h].mean)}%<br><span class="note">${sgn(s[h].bmean)}%</span></td><td class="r ${s[h].win - s[h].bwin >= 5 ? 'up' : s[h].win - s[h].bwin <= -5 ? 'dn' : ''}">${s[h].win}%<br><span class="note">${s[h].bwin}%</span></td>` : '<td>-</td><td>-</td>';
+  return `<div class="tbl"><table><tr><th>신호</th><th class="r">사례</th><th class="r">3개월 평균<br><span class="note">평소</span></th><th class="r">3개월 오른 비율<br><span class="note">평소</span></th><th class="r">12개월 평균</th><th class="r">12개월 오른 비율</th><th class="r">3개월 중 최악<br><span class="note">보통/나쁠 때</span></th></tr>
+    ${rows.map(s => `<tr><td>${s.on ? '● ' : ''}${esc(s.name)}</td><td class="r">${s.eps}</td>${cell(s, '63')}${cell(s, '252')}<td class="r">${s.worst ? s.worst.med + '% / ' + s.worst.p10 + '%' : '-'}</td></tr>`).join('')}</table></div>
+    <p class="note">● 오늘 켜진 신호. 초록은 오른 비율이 평소보다 5%p 넘게 높았던 것, 빨강은 5%p 넘게 낮았던 것. 사례는 붙어 있는 날을 하나로 센 독립 사례 수(적을수록 우연일 수 있음). 2배 상품은 기초지수 신호로 2배 상품 수익을 쟀습니다.</p>`;
+}
+function patTable(){
+  const P = D.pstats || {};
+  return Object.entries(P).map(([grp, byTf]) => Object.entries(byTf || {}).map(([tf, st]) => !st || !st.rows ? '' : `
+    <h3>${esc(grp)} · ${tf === 'W' ? '주봉' : '일봉'} (판정 뒤 ${st.fwd}${tf === 'W' ? '주' : '거래일'} 결과, 평소 평균 ${sgn(st.base.mean)}% · 오른 비율 ${st.base.win}%)</h3>
+    <div class="tbl"><table><tr><th>모양</th><th class="r">사례</th><th class="r">평균</th><th class="r">오른 비율</th></tr>
+    ${st.rows.filter(r => r.eps >= 5).map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.eps}</td><td class="r">${sgn(r.mean)}%</td><td class="r ${r.win - st.base.win >= 7 ? 'up' : r.win - st.base.win <= -7 ? 'dn' : ''}">${r.win}%</td></tr>`).join('')}</table></div>`).join('')).join('');
+}
+function btTable(){
+  const rows = (D.judge ? D.judge.combine.rows : []).filter(r => r.bt && r.bt.length);
+  return `<div class="tbl"><table><tr><th>상품</th>${['−2 이하', '−1', '0', '+1', '+2 이상'].map(b => `<th class="r">${b}</th>`).join('')}</tr>
+    ${rows.map(r => `<tr><td>${r.id}</td>${['−2 이하', '−1', '0', '+1', '+2 이상'].map(b => { const x = r.bt.find(y => y.bucket === b); return x ? `<td class="r">${sgn(x.m3)}% · ${x.w3}%<br><span class="note">${x.eps}번</span></td>` : '<td class="r">-</td>'; }).join('')}</tr>`).join('')}</table></div>`;
+}
+function walkTable(){
+  const W = (D.judge && D.judge.walk) || {};
+  return `<div class="tbl"><table><tr><th>상품</th><th class="r">'유리'였던 날</th><th class="r">'비슷'</th><th class="r">'불리'</th><th class="r">전체</th></tr>
+    ${Object.entries(W).map(([t, w]) => `<tr><td>${t}</td>${['유리', '비슷', '불리'].map(k => { const x = w.rows.find(r => r.judge === k); return x ? `<td class="r">${sgn(x.mean)}% · ${x.win}%</td>` : '<td class="r">-</td>'; }).join('')}<td class="r">${sgn(w.base.mean)}% · ${w.base.win}%</td></tr>`).join('')}</table></div>`;
+}
+function stat(t, id, h){ const s = ((D.judge && D.judge.signals[t]) || []).find(x => x.id === id); return s && s[h] ? `${t} ${HN[h]} 뒤 오른 비율 ${s[h].win}% (평소 ${s[h].bwin}%)` : `${t} 자료 없음`; }
+function drawDoc(){
+  const box = document.getElementById('doc');
+  box.className = 'doc';
+  box.innerHTML = `
+<section><h2>이 앱이 판단하는 방법</h2>
+<p>판정은 <b>과거 자료로 효과가 확인된 신호만</b> 씁니다. 많이 알려진 지표라도 우리 상품의 과거 자료에서 차이가 작거나 반대로 나온 것은 참고로만 보여 줍니다. 모든 숫자는 1999년(상품마다 상장 이후)부터 지금까지 자료로 실행할 때마다 다시 계산합니다.</p>
+<h3>판정에 쓰는 것</h3>
+<ul>
+<li><b>극단적 공포 → 분할 매수 우위</b> (SPY·QQQ·SCHD): 공포탐욕지수 25 미만 또는 VIX 30 초과. ${stat('SPY', 'fg25', '252')}, ${stat('QQQ', 'fg25', '252')}. 다만 산 뒤 더 빠지는 경우도 흔해 한 번에 사지 않고 나눠 사는 것을 전제로 합니다.</li>
+<li><b>단, QQQ가 200일선보다 10% 넘게 아래면 '기다림'</b>: 2000~2002년·2008년·2022년 같은 깊은 하락장에선 과매도에 산 것이 자주 실패했습니다. ${stat('QQQ', 'deep200', '63')}, ${stat('QQQ', 'rsi_down', '63')}.</li>
+<li><b>과열 → 추격 매수 자제</b>: 공포탐욕 75 초과 + RSI 70 이상. ${stat('SPY', 'hot', '63')}, ${stat('QQQ', 'hot', '63')}. 12개월로 보면 나쁘지 않았으므로 '팔라'가 아니라 '지금 더 사지 말라'입니다.</li>
+<li><b>200일선 아래 → '낙폭 위험 큼' 꼬리표</b>: 수익을 덜 준다기보다 산 뒤 더 크게 빠지는 일이 많았습니다(신호 표의 '3개월 중 최악' 비교).</li>
+<li><b>주식·채권 60일 상관 → TLT 판정</b>: 상관이 −0.3보다 낮을 때 주식이 3개월에 5% 넘게 빠지면 TLT가 81% 확률로 올랐고(평균 +7.5%), +0.3보다 높을 땐 12%만 올랐습니다(2002~2026).</li>
+<li><b>하락 단계 규칙(내가 정한 규칙) → 2배 상품·대기자금</b>: SPY·QQQ 고점 대비 −${D.rules.tiers.map(t => t.dd).join('·−')}%에서 대기자금 ${D.rules.tiers.map(t => t.deploy).join('·')}% 투입. 과거 성적과 별개로 미리 정한 약속입니다.</li>
+</ul>
+<h3>참고로만 보는 것 (판정을 바꾸지 않음)</h3>
+<ul>
+<li><b>기술적 분석 점수, 상대강도(비율 흐름), 과거 비슷한 날, 지표 의견 합계</b>. 아래 검증표처럼 과거에 결과가 엇갈렸습니다.</li>
+<li><b>물가 국면(가속·둔화)</b>: 국면별 이후 수익 차이가 작았습니다(예: SPY 12개월 평균 가속 +8.4% vs 둔화 +11.4%, 오른 비율은 비슷).</li>
+<li><b>RSI 70 이상(과매수)</b>: 흔히 매도 신호로 알려졌지만 과거엔 이후 12개월 수익이 오히려 평소보다 좋았습니다(상승 힘이 이어짐).</li>
+</ul>
+<h3>검증: 지표 의견 합계가 같았던 날의 3개월 뒤 (평균 · 오른 비율)</h3>
+${btTable()}
+<p class="note">합계가 높다고 이후 성과가 좋지 않았습니다(추세가 좋은 날은 대체로 잔잔하고, 큰 수익은 공포 뒤에 나왔기 때문). 그래서 합계로 판정하지 않습니다.</p>
+<h3>검증: '과거 비슷한 날' 방식 (그날까지의 자료만 사용, 3개월 뒤 평균 · 오른 비율)</h3>
+${walkTable()}
+<p class="note">QQQ·SCHD에선 '유리'가 평소보다 나았지만 SPY·TLT·2배 상품에선 오히려 반대였습니다. 그래서 참고로만 보여 줍니다.</p>
+</section>
+
+<section><h2>기술적 분석 규칙</h2>
+<p>큰 흐름이 작은 흐름을 이긴다는 생각으로 <b>월봉 → 주봉 → 일봉</b> 순서로 봅니다. 월봉으로 방향을, 주봉으로 국면(채널·쐐기·삼각형)과 지지·저항을, 일봉으로 타이밍(과매도·과매수, 다이버전스)을 봅니다.</p>
+<h3>1. 추세 (이동평균)</h3>
+<p>긴 이평은 월봉 10개월, 주봉 40주, 일봉 200일(셋 다 약 1년). 가격이 긴 이평 위이고 이평도 오르면 <b>상승</b>(+1), 아래이고 이평도 내리면 <b>하락</b>(−1), 엇갈리면 <b>전환·횡보</b>(0). 이평이 오르는지는 월봉 3개월, 주봉 4주, 일봉 20일 전과 비교합니다. 골든크로스(50일선이 200일선을 위로 뚫음)·데드크로스는 차트에 표시만 합니다: 과거 둘 다 이후 수익이 평균보다 좋아 방향 신호로는 약했습니다.</p>
+<h3>2. 구조 (고점·저점)</h3>
+<p>꼭짓점은 양옆 봉(월봉 2개, 주봉 3개, 일봉 5개)보다 높거나 낮은 봉입니다. 그 봉들이 지나야 확정되므로 최근 며칠은 아직 꼭짓점이 아닐 수 있습니다. 최근 두 고점과 두 저점이 모두 높아지면 +1, 모두 낮아지면 −1.</p>
+<h3>3. 힘 (MACD·RSI)</h3>
+<p>MACD 막대(12·26·9)가 0 위에서 커지면 +0.5, 0 아래에서 커지면(더 음수) −0.5. RSI(14)는 70 이상 과매수, 30 이하 과매도로 표시하고 점수엔 넣지 않습니다. RSI 신호의 과거 성적은 아래 신호 표에 있습니다.</p>
+<h3>4. 모양: 채널·쐐기·삼각형</h3>
+<p>최근 봉(월봉 48, 주봉 78, 일봉 120) 안의 고점 2~4개를 이은 <b>윗선</b>, 저점 2~4개를 이은 <b>아랫선</b>을 로그 가격으로 긋습니다. 두 선의 폭이 처음보다 35% 넘게 좁아지면 쐐기·삼각형, 50% 넘게 넓어지면 확산형, 비슷하면 채널입니다.</p>
+<ul>
+<li><span class="k">상승 채널</span>두 선이 나란히 오름</li>
+<li><span class="k">하락 채널</span>두 선이 나란히 내림</li>
+<li><span class="k">박스권</span>두 선이 평평</li>
+<li><span class="k">상승 쐐기</span>두 선이 오르며 좁아짐 (교과서: 하락 전환 경고)</li>
+<li><span class="k">하락 쐐기</span>두 선이 내리며 좁아짐 (교과서: 상승 전환 기대)</li>
+<li><span class="k">대칭 삼각형</span>윗선은 내리고 아랫선은 오름</li>
+<li><span class="k">상승 삼각형</span>윗선 평평, 아랫선 오름 (교과서: 상승 돌파 기대)</li>
+<li><span class="k">하락 삼각형</span>윗선 내림, 아랫선 평평 (교과서: 하락 이탈 경고)</li>
+<li><span class="k">확산형</span>폭이 넓어짐 (흔들림이 커짐)</li>
+</ul>
+<p>가격이 선 밖으로 폭의 10% 넘게 나가면 <b>돌파·이탈</b>로 봅니다. '평평'은 월봉 0.4%, 주봉 0.12%, 일봉 0.03%(봉당) 이하 기울기입니다. <b>점수에는 교과서 해석이 아니라 이 앱 감지 기준의 과거 성적</b>을 씁니다: 같은 모양 뒤 오른 비율이 평소보다 7%p 넘게 높으면 +0.5, 낮으면 −0.5(사례 12개 이상일 때만). 아래 표처럼 지수 ETF에선 교과서와 반대로 움직인 모양이 많았습니다(예: 상승 쐐기·상승 채널 아랫선 이탈 뒤 오히려 평균보다 많이 오름).</p>
+<h3>5. 회귀 채널</h3>
+<p>최근 봉 종가에 맞춘 직선과 ±2표준편차 선. 위쪽 끝(z > 1.5)은 단기 과열, 아래쪽 끝(z < −1.5)은 눌림으로 표시합니다. 점수에는 넣지 않습니다.</p>
+<h3>6. 지지·저항</h3>
+<p>최근 봉(월봉 120, 주봉 156, 일봉 250) 꼭짓점 가격 중 가까운 것끼리(ATR의 1.2배 또는 1.5% 안) 묶은 자리. 여러 번 닿을수록 강한 자리로 봅니다. 차트에는 가까운 4개를 가로선으로 그립니다.</p>
+<h3>7. 다이버전스</h3>
+<p>최근 두 저점에서 가격은 더 낮은데 RSI는 2 넘게 높으면 <b>상승 다이버전스</b>(+0.5, 파는 힘 약해짐), 두 고점에서 가격은 더 높은데 RSI는 낮으면 <b>하락 다이버전스</b>(−0.5). 두 번째 꼭짓점이 최근(월봉 6, 주봉 9, 일봉 15봉 안)일 때만.</p>
+<h3>8. 합치기</h3>
+<p>봉 종류별 점수 = 추세(±1) + 구조(±1) + MACD(±0.5) + 다이버전스(±0.5) + 모양의 과거 성적(±0.5). 종합 = 월봉×2 + 주봉×1.5 + 일봉×1. +6 이상 강한 상승 우위, +2.5 이상 상승 우위, −2.5~+2.5 혼조, −6 이하 강한 하락 우위.</p>
+<p>해석 문장 규칙: 월봉이 상승인데 주봉이 하락이거나 일봉 RSI가 35 이하면 '상승 추세 안의 조정(분할 매수 후보)', 월봉 상승 + 일봉 RSI 70 이상이면 '단기 과열', 월봉 하락 + 일봉 RSI 60 이상이면 '하락 추세 속 되돌림(추격 주의)', 월봉 하락 + 일봉 RSI 30 이하면 '바닥 확인 전, 정해 둔 단계대로만'.</p>
+<h3>패턴 과거 성적 (이 앱의 감지 기준)</h3>
+${patTable()}
+</section>
+
+<section><h2>보조지표 읽는 법과 우리 자료의 결과</h2>
+<ul>
+<li><b>RSI (14)</b>: 최근 14봉 동안 오른 폭과 내린 폭의 비율. 흔히 30 이하면 '많이 팔렸다(과매도) → 반등 기대', 70 이상이면 '많이 샀다(과매수) → 조정 경계'. 우리 자료에선 30 이하가 SPY·SCHD에서 이후 수익이 좋았지만, QQQ가 하락 추세일 때는 자주 실패했습니다. 70 이상은 매도 신호로 쓸모가 없었습니다.</li>
+<li><b>이동평균 (50·200일)</b>: 일정 기간 평균 가격. 가격이 200일선 위면 상승장, 아래면 하락장으로 흔히 봅니다. 우리 자료에선 '수익을 더 주는 신호'보다 '큰 낙폭을 피하는 신호'에 가까웠습니다.</li>
+<li><b>볼린저 밴드 (20일, ±2표준편차)</b>: 평균에서 크게 벗어났는지. 아래로 벗어나면 과매도로 봅니다. 우리 자료에선 아래 이탈 뒤 1~3개월 수익이 평소보다 조금 좋았습니다.</li>
+<li><b>MACD (12·26·9)</b>: 짧은 평균과 긴 평균의 차이. 막대가 커지면 그 방향 힘이 세지는 중으로 봅니다.</li>
+<li><b>공포탐욕지수 (CNN)</b>: 7가지 시장 지표를 합친 0~100 심리 점수. 25 미만 극단적 공포, 75 초과 극단적 탐욕. 우리 자료(2011~)에선 극단적 공포 뒤 12개월 성과가 가장 좋았습니다.</li>
+<li><b>VIX</b>: S&P500 옵션으로 본 앞으로 한 달 변동성 예상. 30 넘으면 공포 국면. 40 넘었던 날 뒤 12개월 성과가 특히 좋았지만 사례가 적습니다.</li>
+</ul>
+<h3>신호별 과거 통계</h3>
+<div class="ctrl" id="doc-t"></div>
+<div id="doc-sig">${sigTable(DOC.t)}</div>
+</section>
+
+<section><h2>한계</h2>
+<ul>
+<li>규칙의 기준(25, 30, −10% 등)은 이 자료를 보며 정했으므로, 같은 기간으로 잰 성적은 실제보다 좋게 보일 수 있습니다.</li>
+<li>독립 사례가 10~30번 정도인 신호가 많습니다. 몇 번의 큰 사건(2008년, 2020년, 2022년)이 숫자를 좌우합니다.</li>
+<li>1999~2026년은 대체로 미국 주식이 강했던 시기입니다. 일본처럼 긴 침체가 오면 '공포에 사기'도 오래 손실일 수 있습니다.</li>
+<li>2배 상품은 하루 수익의 2배를 따라가므로 오래 들고 있을수록 기초지수×2와 달라집니다.</li>
+</ul></section>`;
+  buttons(document.getElementById('doc-t'), Object.keys((D.judge && D.judge.signals) || {}).map(t => [t, t]), 't', DOC, () => { document.getElementById('doc-sig').innerHTML = sigTable(DOC.t); });
+}
+
 // ---------- 초기화
 const ca = document.getElementById('ca'), cb = document.getElementById('cb'), cw = document.getElementById('cw');
 Object.entries(D.corr.names).forEach(([k, v]) => { ca.add(new Option(v, k)); cb.add(new Option(v, k)); });
@@ -482,13 +847,15 @@ cw.value = '120';
 [ca, cb, cw].forEach(e => e.onchange = drawCorr);
 
 function drawAll(){
-  drawCards(); drawFG(); drawOverlay(); drawCorr(); drawHeat(); drawRatios(); drawRules(); lwButtons(); drawLW(); drawMacro();
+  drawJudge(); drawCards(); drawFG(); drawOverlay(); drawCorr(); drawHeat(); drawRatios(); drawRules(); drawMacro();
+  drawTA(); lwButtons(); drawLW(); drawDoc();
   buttons(document.getElementById('ov-period'), PERIODS.map(p => [p[0], p[0]]), 'period', OV, drawOverlay);
   buttons(document.getElementById('ov-cur'), [['원화', 'KRW'], ['달러', 'USD']], 'cur', OV, drawOverlay);
   buttons(document.getElementById('hp'), Object.keys(D.heat.periods).map(k => [k, k]), 'p', HP, drawHeat);
 }
 drawAll();
 loadCandles();
+try { const t = localStorage.getItem('mm-tab'); if (t && t !== 'dash') showTab(t); } catch (_) {}
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawAll);
 </script>
 </body>

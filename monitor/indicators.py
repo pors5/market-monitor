@@ -150,7 +150,7 @@ def compute_all(ctx, cards_cfg: list[dict]) -> list[dict]:
     out = []
     for c in cards_cfg:
         try:
-            out.append(TYPES[c["type"]](ctx, c))
+            out.append({**TYPES[c["type"]](ctx, c), "type": c["type"]})
         except KeyError as e:  # 이번 실행에서 데이터를 못 받은 경우
             name = str(e).strip("'\"").split(": ")[-1]
             out.append(card(c.get("title", c["type"]), "-", "데이터 없음", "na",
