@@ -1,4 +1,4 @@
-"""데이터 받기: yfinance(가격), FRED(금리·물가), CNN 공포탐욕지수.
+"""데이터 받기: yfinance(가격), FRED(금리·물가), CNN 공포탐욕지수(oanor API 경유).
 
 받기에 실패하면 data/cache 의 마지막 파일로 계속 동작한다.
 """
@@ -203,13 +203,55 @@ def fetch_ohlc(symbol: str, start: str) -> pd.DataFrame:
     return pd.DataFrame()
 
 
-def fetch_fear_greed() -> pd.DataFrame:
-    """CNN 공포탐욕지수 일간 이력. 공식 API가 아니라서 끊길 수 있다."""
-    js = json.loads(_get("https://production.dataviz.cnn.io/index/fearandgreed/graphdata/2020-09-01"))
-    pts = js["fear_and_greed_historical"]["data"]
-    s = pd.Series({pd.to_datetime(p["x"], unit="ms").normalize(): float(p["y"]) for p in pts})
+OANOR = "https://api.oanor.com/stockfeargreed-api"
+
+
+def _oanor(path: str) -> dict:
+    """oanor 의 CNN 공포탐욕지수 API. 키는 환경변수 OANOR_API_KEY (GitHub secrets)."""
+    key = os.environ.get("OANOR_API_KEY")
+    if not key:
+        raise RuntimeError("OANOR_API_KEY 가 없어 건너뜀")
+    req = urllib.request.Request(OANOR + path, headers={"x-oanor-key": key, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read().decode())["data"]
+
+
+def parse_fg_history(data: dict) -> pd.DataFrame:
+    s = pd.Series({pd.Timestamp(p["date"][:10]): float(p["score"]) for p in data["history"]})
     s = s[~s.index.duplicated(keep="last")].sort_index()
     return s.to_frame("FEAR_GREED")
+
+
+def fetch_fear_greed() -> pd.DataFrame:
+    """CNN 공포탐욕지수 일간 이력 (최근 1년. 캐시와 합쳐 이력이 쌓인다)."""
+    return parse_fg_history(_oanor("/v1/history?limit=365"))
+
+
+def parse_fg_parts(data: dict) -> list[dict]:
+    """구성 요소. 125일선·50일선 줄은 기준선이라 본 지표와 점수가 같으므로 뺀다."""
+    out = []
+    for c in data.get("components", []):
+        if "125-day" in c.get("label", "") or "50-day" in c.get("label", ""):
+            continue
+        out.append({"label": c["label"], "score": float(c["score"]), "rating": c.get("rating", "")})
+    return out
+
+
+def load_fg_parts(max_age_h: float) -> list[dict]:
+    """구성 요소는 표 모양이 아니라 JSON 으로 캐시한다. 실패하면 마지막 캐시."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    p = CACHE / "fear_greed_parts.json"
+    if p.exists() and time.time() - p.stat().st_mtime < max_age_h * 3600:
+        return json.loads(p.read_text(encoding="utf-8"))
+    try:
+        parts = parse_fg_parts(_oanor("/v1/components"))
+        if not parts:
+            raise ValueError("빈 데이터")
+        p.write_text(json.dumps(parts, ensure_ascii=False), encoding="utf-8")
+        return parts
+    except Exception as e:
+        print(f"[경고] fear_greed_parts 받기 실패 ({e}). {'캐시 사용' if p.exists() else '데이터 없음'}")
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
 
 
 def monthly(s: pd.Series) -> pd.Series:
@@ -229,6 +271,7 @@ class Ctx:
     products: list[str] = field(default_factory=list)
     rules: dict = field(default_factory=dict)  # config/rules.yaml
     ohlc: dict = field(default_factory=dict)  # 캔들 차트용 {상품: 시가·고가·저가·종가·거래량}
+    fg_parts: list = field(default_factory=list)  # 공포탐욕지수 구성 요소
 
     def level(self, name: str) -> pd.Series:
         """비어 있는 계열도 '없음'(KeyError)으로 다룬다. 쓰는 쪽은 KeyError 만 처리하면 된다."""
@@ -277,6 +320,7 @@ def load_all(cfg: dict, max_age_h: float = 3) -> Ctx:
     fg = _cached("fear_greed", fetch_fear_greed, max_age_h)
     if not fg.empty:
         fred["FEAR_GREED"] = fg.iloc[:, 0]
+    fg_parts = load_fg_parts(max_age_h)
     ohlc = {}
     for t in cfg["products"]:
         df = _cached(f"ohlc_{t}", lambda t=t: fetch_ohlc(t, start), max_age_h)
@@ -284,4 +328,4 @@ def load_all(cfg: dict, max_age_h: float = 3) -> Ctx:
             ohlc[t] = df
     labels = {t: t for t in cfg["products"]} | dict(cfg["fred"]) | dict(cfg.get("labels", {}))
     return Ctx(prices=prices, fred=fred, labels=labels, diff_series=set(cfg.get("diff_series", [])),
-               products=list(cfg["products"]), ohlc=ohlc)
+               products=list(cfg["products"]), ohlc=ohlc, fg_parts=fg_parts)

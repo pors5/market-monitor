@@ -25,6 +25,7 @@ SPY·QQQ·TLT·SCHD·QLD·SSO와 거시지표를 하루 2번 모아, 상관관�
 2. 텔레그램에서 @BotFather로 봇을 만들어 토큰을 받고, 봇에게 아무 메시지를 보낸 뒤
    `https://api.telegram.org/bot<토큰>/getUpdates`에서 `chat.id`를 확인한다
 3. 저장소 Settings → Secrets and variables → Actions에 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` 등록
+   - 선택: `OANOR_API_KEY` (CNN 공포탐욕지수), `FRED_API_KEY` (기준금리·하이일드 스프레드)
 4. Actions 탭에서 `update` 워크플로를 한 번 수동 실행 → `gh-pages` 브랜치가 생긴다
 5. Settings → Pages에서 Source를 `gh-pages` 브랜치로 지정
 6. 이후 한국 시각 06:30·22:45쯤 자동 실행. 새 하락 단계, 매도 조건, CPI·PPI·실업률 발표가 있으면 텔레그램으로 알림
@@ -37,7 +38,7 @@ SPY·QQQ·TLT·SCHD·QLD·SSO와 거시지표를 하루 2번 모아, 상관관�
 
 - 열 때마다 새 결과를 받고, 인터넷이 안 되면 마지막으로 본 결과를 보여 준다 (머리말에 '오프라인' 표시)
 - 아이콘은 `monitor/make_icons.py`로 다시 만들 수 있다 (Pillow 필요). 설치 관련 파일은 `monitor/static/`
-- `sw.js`를 고치면 맨 위 `CACHE` 이름(`mm-v1`)을 올려야 폰의 옛 저장본이 지워진다
+- `sw.js`를 고치면 맨 위 `CACHE` 이름(`mm-v3` 등)을 올려야 폰의 옛 저장본이 지워진다
 
 ## 차트 화면
 
@@ -48,6 +49,9 @@ SPY·QQQ·TLT·SCHD·QLD·SSO와 거시지표를 하루 2번 모아, 상관관�
 
 ## 알려진 한계
 
-- CNN 공포탐욕지수는 자동 접근을 막고 있어(418) 비어 있다. 공포 종합 지표는 VIX와 하이일드 스프레드로만 계산한다
+- CNN 공포탐욕지수는 CNN이 자동 접근을 막아(418) 직접 받지 않는다. 제3자 서비스 oanor(https://www.oanor.com/api/stockfeargreed-api)의 API로 받는다
+  - 키는 https://www.oanor.com/developer/keys 에서 무료로 발급(월 12,000회). 이 앱은 실행마다 2회(이력·구성 요소), 월 약 130회 쓴다
+  - 이력은 최근 1년만 주므로, 그 전 값은 실행할 때마다 캐시에 쌓여 늘어난다
+  - oanor가 끊기면 마지막 캐시 값을 보여 준다
 - 원화 환산은 야후 원달러 종가를 쓰므로 미국 종가와 시각이 조금 어긋난다
 - 각 단계의 매수 가격은 그 단계에 처음 닿은 날의 종가로 가정한다

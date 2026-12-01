@@ -51,6 +51,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}   # 없어도 됨. 있으면 FRED 공식 API 사용
+          OANOR_API_KEY: ${{ secrets.OANOR_API_KEY }} # 없어도 됨. 있으면 CNN 공포탐욕지수 표시
           PAGE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: python -m monitor.run --site site --max-age 0
 

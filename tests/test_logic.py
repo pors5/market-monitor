@@ -139,3 +139,26 @@ def test_monthly_fills_missing_month_for_yoy():
     idx = pd.date_range("2024-01-01", periods=24, freq="MS").delete(21)  # 한 달 빠짐
     s = monthly(pd.Series(range(23), index=idx, dtype=float))
     assert len(s) == 24 and s.index[-13] == pd.Timestamp("2023-12-01") + pd.DateOffset(months=12)
+
+
+def test_fear_greed_parse_and_view(monkeypatch):
+    from monitor import data, report
+    hist = {"history": [{"date": "2026-01-02T00:00:00.000Z", "score": 71.2, "rating": "greed"},
+                        {"date": "2026-01-05T00:00:00.000Z", "score": 20.0, "rating": "extreme fear"}]}
+    df = data.parse_fg_history(hist)
+    assert list(df["FEAR_GREED"]) == [71.2, 20.0] and df.index[0] == pd.Timestamp("2026-01-02")
+    parts = data.parse_fg_parts({"components": [
+        {"label": "Market Momentum (S&P 500)", "score": 51.2, "rating": "neutral"},
+        {"label": "Market Momentum (S&P 125-day)", "score": 51.2, "rating": "neutral"},
+        {"label": "Market Volatility (VIX 50-day)", "score": 50, "rating": "neutral"},
+        {"label": "Put/Call Options", "score": 27, "rating": "fear"}]})
+    assert [p["label"] for p in parts] == ["Market Momentum (S&P 500)", "Put/Call Options"]
+    ctx = Ctx(prices=pd.DataFrame(), fred={"FEAR_GREED": df["FEAR_GREED"]}, fg_parts=parts)
+    v = report.fg_data(ctx)
+    assert v["score"] == 20.0 and v["rating"] == "극단적 공포" and v["prev"] == 71.2
+    assert v["parts"][1]["rating"] == "공포"
+    assert report.fg_band(55)[0] == "중립" and report.fg_band(56)[0] == "탐욕" and report.fg_band(76)[0] == "극단적 탐욕"
+    # 키가 없으면 받지 않는다
+    monkeypatch.delenv("OANOR_API_KEY", raising=False)
+    with pytest.raises(RuntimeError):
+        data.fetch_fear_greed()

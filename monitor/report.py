@@ -127,6 +127,43 @@ def candle_data(ctx, daily_years=5) -> dict:
     return out
 
 
+FG_BANDS = [(25, "극단적 공포", "fear2"), (45, "공포", "fear1"), (56, "중립", "mid"), (76, "탐욕", "greed1"), (101, "극단적 탐욕", "greed2")]
+FG_KO = {"extreme fear": "극단적 공포", "fear": "공포", "neutral": "중립", "greed": "탐욕", "extreme greed": "극단적 탐욕"}
+
+
+def fg_band(v: float) -> tuple[str, str]:
+    """CNN 구간: 0–24 극단적 공포, 25–44 공포, 45–55 중립, 56–75 탐욕, 76–100 극단적 탐욕."""
+    for hi, name, tone in FG_BANDS:
+        if v < hi:
+            return name, tone
+    return FG_BANDS[-1][1], FG_BANDS[-1][2]
+
+
+def fg_data(ctx) -> dict | None:
+    """CNN 공포탐욕지수: 지금 값, 전일·1주·1달·1년 전, 구성 요소, 이력."""
+    if not ctx.has("FEAR_GREED"):
+        return None
+    s = ctx.level("FEAR_GREED")
+    last = s.index[-1]
+
+    def ago(days):
+        p = s.loc[:last - pd.Timedelta(days=days)]
+        return round(float(p.iloc[-1]), 1) if len(p) else None
+
+    name, tone = fg_band(s.iloc[-1])
+    parts = []
+    for c in ctx.fg_parts:
+        pn, pt = fg_band(c["score"])
+        parts.append({"label": c["label"], "score": round(c["score"], 1), "rating": FG_KO.get(c["rating"], pn), "tone": pt})
+    return {
+        "score": round(float(s.iloc[-1]), 1), "rating": name, "tone": tone, "date": last.strftime("%Y-%m-%d"),
+        "prev": round(float(s.iloc[-2]), 1) if len(s) > 1 else None,
+        "week": ago(7), "month": ago(30), "year": ago(365),
+        "parts": parts,
+        "dates": [d.strftime("%Y-%m-%d") for d in s.index], "v": [round(float(x), 1) for x in s],
+    }
+
+
 def macro_table(ctx):
     rows = []
     for n in ["DGS10", "DGS2", "DFF", "BAMLH0A0HYM2", "VIX", "DXY", "OIL", "USDKRW", "FEAR_GREED"]:
@@ -193,6 +230,7 @@ def build(ctx, cards, rule_results, rules_cfg, ind_cfg, messages, out_path: Path
         "cards": cards,
         "rules": rules_view(rule_results, rules_cfg),
         "macro": _safe("거시지표 표", lambda: macro_table(ctx), []),
+        "fg": _safe("공포탐욕지수", lambda: fg_data(ctx), None),
         "overlay": _safe("겹쳐보기", lambda: overlay_data(ctx), {"dates": [], "series": {}, "fx": []}),
         "corr": _safe("상관관계", lambda: corr_data(ctx, ind_cfg["corr_series"]), empty_corr),
         "heat": _safe("히트맵", lambda: heat_data(ctx, ind_cfg["corr_series"]), {"labels": [], "periods": {}}),

@@ -54,6 +54,16 @@ h2{font-size:17px;margin:0 0 4px}
 .ctrl button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .chart{width:100%;height:340px}
 .chart.tall{height:520px}
+.fg-top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.fg-top .v{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums}
+.fg-cmp{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0 10px}
+.fg-cmp div{border:1px solid var(--line);border-radius:8px;padding:4px 6px;font-size:12px;color:var(--text2);text-align:center}
+.fg-cmp b{display:block;font-size:15px;color:var(--text);font-variant-numeric:tabular-nums}
+.fg-part{display:grid;grid-template-columns:minmax(0,1fr) 120px 34px;gap:8px;align-items:center;font-size:13px;margin:4px 0}
+.fg-part .bar{height:8px;border-radius:4px;background:var(--grid);position:relative}
+.fg-part .bar i{position:absolute;top:-3px;width:4px;height:14px;border-radius:2px}
+.fg-part span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.fg-link{display:inline-block;font-size:13px;margin-top:6px;color:var(--accent)}
 .lw-wrap{position:relative;width:100%;height:440px;touch-action:pan-y}
 #lw{position:absolute;inset:0}
 .lw-legend{position:absolute;left:6px;top:4px;z-index:3;font-size:12px;line-height:1.35;pointer-events:none;font-variant-numeric:tabular-nums;color:var(--text2);background:color-mix(in srgb,var(--surface) 80%,transparent);padding:2px 4px;border-radius:6px}
@@ -77,12 +87,19 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
   <p id="missing" class="note"></p>
 </header>
 <nav>
-  <a href="#s-cards">보조지표</a><a href="#s-chart">차트</a><a href="#s-overlay">겹쳐보기</a><a href="#s-corr">상관관계</a>
+  <a href="#s-cards">보조지표</a><a href="#s-fg">공포탐욕</a><a href="#s-chart">차트</a><a href="#s-overlay">겹쳐보기</a><a href="#s-corr">상관관계</a>
   <a href="#s-heat">히트맵</a><a href="#s-ratio">비율</a><a href="#s-rules">규칙</a><a href="#s-macro">거시</a>
 </nav>
 <div id="msgs"></div>
 
 <section id="s-cards"><h2>나만의 보조지표</h2><p class="sub">작은 선은 최근 흐름입니다. 정의는 config/indicators.yaml</p><div class="cards" id="cards"></div></section>
+
+<section id="s-fg">
+  <h2>공포탐욕지수 (CNN)</h2><p class="sub">0 극단적 공포 ~ 100 극단적 탐욕. CNN 값을 oanor API로 받습니다.</p>
+  <div id="fg"></div>
+  <div class="chart" id="fg-chart" style="height:220px"></div>
+  <a class="fg-link" href="https://edition.cnn.com/markets/fear-and-greed" target="_blank" rel="noopener">CNN에서 보기 ↗</a>
+</section>
 
 <section id="s-chart">
   <h2>차트</h2><p class="sub">두 손가락으로 확대·축소, 옆으로 끌어 이동. 길게 누르면 그날 값. 실제 거래 가격(배당 미조정), 달러.</p>
@@ -171,6 +188,30 @@ function drawCards(){
     <div class="card"><div class="t">${esc(c.title)}</div>
       <div><span class="v">${esc(c.value)}</span>${c.status ? `<span class="badge"><i style="background:${toneColor(c.tone)}"></i>${toneIcon[c.tone]||''} ${esc(c.status)}</span>` : ''}</div>
       <div class="d">${esc(c.detail)}</div>${spark(c.spark)}</div>`).join('');
+}
+
+// ---------- 공포탐욕지수
+const FG_TONE = {fear2: '--div-neg', fear1: '--div-neg', mid: '--muted', greed1: '--div-pos', greed2: '--div-pos'};
+const fgColor = t => css(FG_TONE[t] || '--muted');
+function drawFG(){
+  const f = D.fg, box = document.getElementById('fg'), ch = document.getElementById('fg-chart');
+  if (!f){
+    box.innerHTML = '<p class="note">아직 값이 없습니다. GitHub 저장소 secrets에 OANOR_API_KEY를 넣으면 다음 실행부터 나옵니다.</p>';
+    ch.style.display = 'none'; return;
+  }
+  ch.style.display = '';
+  const cmp = [['전일', f.prev], ['1주 전', f.week], ['1달 전', f.month], ['1년 전', f.year]]
+    .map(([k, v]) => `<div>${k}<b>${v == null ? '-' : v.toFixed(0)}</b></div>`).join('');
+  const parts = f.parts.map(p => `<div class="fg-part"><span>${esc(p.label)} · ${esc(p.rating)}</span>
+      <span class="bar"><i style="left:calc(${p.score}% - 2px);background:${fgColor(p.tone)}"></i></span><span>${p.score.toFixed(0)}</span></div>`).join('');
+  box.innerHTML = `<div class="fg-top"><span class="v">${f.score.toFixed(0)}</span>
+      <span class="badge"><i style="background:${fgColor(f.tone)}"></i>${esc(f.rating)}</span><span class="note">${f.date}</span></div>
+    <div class="fg-cmp">${cmp}</div>${parts}`;
+  const bands = [[0, 25], [25, 45], [45, 56], [56, 76], [76, 100]], btone = ['fear2', 'fear1', 'mid', 'greed1', 'greed2'];
+  const shapes = bands.map(([a, b], i) => ({type: 'rect', xref: 'paper', x0: 0, x1: 1, y0: a, y1: b, line: {width: 0},
+    fillcolor: fgColor(btone[i]), opacity: i === 2 ? 0.06 : (i % 4 === 0 ? 0.16 : 0.08), layer: 'below'}));
+  Plotly.react(ch, [{x: f.dates, y: f.v, type: 'scatter', mode: 'lines', line: {width: 2, color: css('--text')}, hovertemplate: '%{y:.0f}', name: '공포탐욕'}],
+    baseLayout({showlegend: false, shapes, yaxis: Object.assign(axStyle(), {range: [0, 100], tickvals: [0, 25, 45, 55, 75, 100]})}), CFG);
 }
 
 // ---------- 겹쳐보기
@@ -413,7 +454,7 @@ cw.value = '120';
 [ca, cb, cw].forEach(e => e.onchange = drawCorr);
 
 function drawAll(){
-  drawCards(); drawOverlay(); drawCorr(); drawHeat(); drawRatios(); drawRules(); lwButtons(); drawLW(); drawMacro();
+  drawCards(); drawFG(); drawOverlay(); drawCorr(); drawHeat(); drawRatios(); drawRules(); lwButtons(); drawLW(); drawMacro();
   buttons(document.getElementById('ov-period'), PERIODS.map(p => [p[0], p[0]]), 'period', OV, drawOverlay);
   buttons(document.getElementById('ov-cur'), [['원화', 'KRW'], ['달러', 'USD']], 'cur', OV, drawOverlay);
   buttons(document.getElementById('hp'), Object.keys(D.heat.periods).map(k => [k, k]), 'p', HP, drawHeat);
