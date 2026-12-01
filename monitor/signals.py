@@ -75,6 +75,23 @@ def stats(c: pd.Series, mask: pd.Series) -> dict | None:
     return out
 
 
+def band_state(px: pd.Series, n: int = 200, band: float = 0.02) -> pd.Series:
+    """200일선보다 2% 넘게 위로 가면 '상승 국면', 2% 넘게 아래로 가면 '하락 국면'. 그 사이에선 앞 상태 유지(자주 안 바뀜).
+    그날 종가로 정하고 다음 날부터 적용한다."""
+    ma = px.rolling(n).mean()
+    st = pd.Series(np.nan, index=px.index)
+    st[px > ma * (1 + band)] = 1.0
+    st[px < ma * (1 - band)] = 0.0
+    return st.ffill().fillna(0).astype(bool).shift(1).fillna(False).astype(bool)
+
+
+def m10_state(px: pd.Series) -> pd.Series:
+    """월말 종가가 10개월 평균 위면 True. 다음 거래일부터 그 달 말까지 유지."""
+    me = px.resample("ME").last()
+    sig = me > me.rolling(10).mean()
+    return sig.reindex(px.index.union(sig.index)).ffill().reindex(px.index).shift(1).fillna(True).astype(bool)
+
+
 def _wk_rsi(c: pd.Series) -> pd.Series:
     return rsi(c.resample("W-FRI").last()).reindex(c.index, method="ffill")
 
@@ -136,7 +153,11 @@ def product_frame(ctx, t: str, m: pd.DataFrame) -> pd.DataFrame:
     f["hi52"] = b >= b.rolling(252).max()
     f["gc"] = (f.ma50 > f.ma200) & (f.ma50.shift(5) <= f.ma200.shift(5))
     f["dc"] = (f.ma50 < f.ma200) & (f.ma50.shift(5) >= f.ma200.shift(5))
-    return f.join(m, how="left")
+    f["up"] = band_state(b)       # 상승 국면 (2배 보유 조건)
+    f["m10"] = m10_state(b)       # 월말 10개월선 위
+    f = f.join(m, how="left")
+    f["defense"] = (~f.m10) & f.infl_bad.fillna(False).astype(bool) & ~f.rate_fall.fillna(False).astype(bool)
+    return f
 
 
 # ---------- 신호 목록 (side: buy = 과거에 이후 수익이 좋았던 쪽으로 알려진 신호, caution = 주의 신호, info = 상태)
@@ -400,102 +421,106 @@ NAMES = {"SPY": "SPY (S&P500)", "QQQ": "QQQ (나스닥100)", "SCHD": "SCHD (배�
          "SSO": "SSO (S&P500 2배)", "QLD": "QLD (나스닥100 2배)", "CASH": "대기자금 (현금)"}
 
 
-EQ_LABEL = {2: ("분할 매수 우위 (강)", "buy"), 1: ("분할 매수 우위", "buy"), 0: ("평소대로", "hold"),
-            -1: ("보수적으로", "caution"), -2: ("추격 매수 자제", "caution")}
+# 긴 자료 검증 결과 (tools/redesign_study.py → docs/redesign.md). 화면 근거 문장에 쓴다.
+EV = {
+    "lev": "200일선 ±2% 띠로 2배/1배를 바꾸면 S&P500(1989~) 연 15.9% vs 1배 11.3%, 나스닥100(1987~) 20.1% vs 15.0%, 10년 구간 89~94%에서 1배를 이김 (단 최대 낙폭은 1배보다 큼)",
+    "lev_bad": "하락 국면에 2배를 계속 들고 있으면 최대 낙폭이 S&P500 −88%, 나스닥100 −99%까지 갔음",
+    "sleeve": "대기자금 20%를 상승 국면엔 2배·하락 국면엔 현금으로 두면 S&P500 연 12.2% (하락 단계 규칙 10.5%, 바로 투자 11.3%, 현금 보관 9.9%), 최대 낙폭 −49% (바로 투자 −55%)",
+    "defense": "월말 10개월선 아래 + 물가·금리 나쁨일 때만 현금으로 피하면 S&P500 연 11.9% vs 계속 보유 11.3%, 최대 낙폭 −44% vs −55%",
+    "tlt": "주식이 3개월에 5% 넘게 빠질 때 TLT가 오른 비율: 상관 −0.3 미만이면 81%, +0.3 초과면 12% (2002~2026)",
+}
 
 
-def equity_score(fear: bool, macro: int, greed: bool, deep_qqq: bool) -> int:
-    """주식형(SPY·QQQ·SCHD) 근거 점수: 극단적 공포 +1 (QQQ가 200일선보다 10% 넘게 아래면 0), 물가·금리 ±1, 과열 −1."""
-    return int((1 if fear and not deep_qqq else 0) + macro - (1 if greed else 0))
+def verdict_codes(f: pd.DataFrame, m: pd.DataFrame, t: str, ref_up: pd.Series | None = None) -> pd.Series:
+    """하루하루의 판정 색. g 초록(들고 있기 좋은 구간) / n 회색(보유하되 주의) / y 노랑(줄이거나 바꾸는 구간)."""
+    if t in ("SSO", "QLD"):
+        code = np.where(f.up, "g", "y")
+    elif t == "TLT":
+        sbc = m.sbc.reindex(f.index)
+        code = np.where(sbc < -0.3, "g", np.where(sbc > 0, "y", "n"))
+    elif t == "CASH":
+        code = np.where(ref_up, "g", "y")
+    else:
+        code = np.where(f.defense, "y", np.where(f.up, "g", "n"))
+    return pd.Series(code, index=f.index).where(f.close.notna(), "-")
+
+
+V_LABEL = {
+    "eq": {"g": ("보유 (상승 국면)", "buy"), "n": ("보유하되 주의 (하락 국면)", "hold"), "y": ("방어 구간", "caution")},
+    "lev": {"g": ("2배 보유 구간", "buy"), "y": ("2배 쉬는 구간", "caution")},
+    "tlt": {"g": ("방어처로 적합", "buy"), "n": ("방어 효과 애매", "hold"), "y": ("방어처로 부적합", "caution")},
+    "cash": {"g": ("2배(SSO)로 운용하는 구간", "buy"), "y": ("현금으로 보관하는 구간", "caution")},
+}
 
 
 def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_today: dict | None = None) -> dict:
-    """상품별 판정. 판정 근거(why)에는 과거 자료로 확인된 것만 쓴다:
-    극단적 공포 · 물가·금리 · 과열 (주식형 근거 점수), 200일선 아래·기술적 하락 우위 (낙폭 위험 꼬리표),
-    주식·채권 상관 (TLT), 하락 단계 규칙 (2배·대기자금).
-    기술적 분석 점수·상대강도·비슷한 날·지표 의견 합계는 참고(notes)로만 보여 준다."""
+    """새 판정: '언제 살까'가 아니라 '무엇을 들고 있을까'. 근거는 긴 자료(1987~)에서 이긴 규칙만.
+    - 2배(SSO·QLD): 기초지수 200일선 ±2% 띠 상승 국면이면 보유, 하락 국면이면 쉼
+    - 1배(SPY·QQQ·SCHD): 상승 국면 보유 / 하락 국면 보유하되 주의 / 월말 10개월선 아래 + 물가·금리 나쁨이면 방어 구간
+    - TLT: 주식·채권 상관으로 방어처 적합 여부
+    - 대기자금: SPY 상승 국면이면 2배(SSO)로, 하락 국면이면 현금으로
+    공포탐욕·물가·금리 점수·기술적 분석·하락 단계 규칙은 참고로 보여 준다."""
     G = {g["id"]: g for g in groups}
-
-    def tv(gid, t):
-        g = G.get(gid)
-        return int(g["hist"][t].iloc[-1]) if g and t in g["hist"] else 0
-
     fear, greed = bool(m.fear.iloc[-1]), bool(m.greed.iloc[-1])
     sbc = float(m.sbc.iloc[-1])
     mac = int(np.nan_to_num(m.macro.iloc[-1]))
     rows = []
+
+    def ref_common(t):
+        r = []
+        r.append("심리: " + ("극단적 공포 (과거엔 이후 1년 성과가 평소보다 좋았음)" if fear else "과열 (과거엔 이후 3개월이 평소보다 약했음)" if greed else "보통")
+                 + f" · 물가·금리 점수 {mac:+d}")
+        for gid in ("ta", "rel"):
+            g = G.get(gid)
+            if g and g["why"].get(t, "-") not in ("-", "기술적 분석 없음"):
+                r.append(f"{g['name']}: {g['why'][t]}")
+        return r
+
     for t in PRODUCTS:
         if t not in frames:
             continue
         f = frames[t]
         b = BASE.get(t, t)
-        below = bool(f.base.iloc[-1] < f.ma200.iloc[-1])
-        deep = bool(f.dist200.iloc[-1] < -0.10)
-        vol = float(f.vol.iloc[-1])
-        tt = (ta_today or {}).get(b)
-        ta_down = bool(tt and tt["total"] <= -2.5)
-        tags, why, score = [], [], None
-        if t == "TLT":
-            verdict, tone = (("방어용 보유 의미 큼", "buy") if sbc < -0.3 else ("방어용으론 약함", "caution") if sbc > 0
-                             else ("방어 효과 애매", "hold"))
-            why.append(G["hedge"]["why"]["TLT"] + f" (60일 상관 {sbc:+.2f})")
-            if fear and sbc < 0:
-                why.append("극단적 공포 + 반대로 움직이는 국면 → 과거 TLT로 피신하는 돈이 몰리기 쉬웠음")
-        elif t in ("SSO", "QLD"):
-            if tv("tier", t) > 0:
-                verdict, tone = "규칙상 투입 단계", "buy"
-            elif greed:
-                verdict, tone = "추격 자제", "caution"
-            else:
-                verdict, tone = "규칙 대기", "hold"
-            why.append(G["tier"]["why"][t])
-            if greed:
-                why.append("과열 구간: " + _sig(REPORT, t, "hot"))
-            if below and vol > (0.30 if t == "SSO" else 0.35):
-                tags.append("흔들림 손실 큼")
-                why.append(f"{b}가 200일선 아래 + 변동성 {vol * 100:.0f}% → 2배는 오르내림만으로 손실이 쌓이기 쉬움")
-            elif f.aligned.iloc[-1] and vol < 0.25:
-                tags.append("2배에 좋은 조건")
+        code = verdict_codes(f, m, t).iloc[-1]
+        dist = f.base.iloc[-1] / f.ma200.iloc[-1] - 1
+        why, notes, tags = [], ref_common(t), []
+        if t in ("SSO", "QLD"):
+            verdict, tone = V_LABEL["lev"][code]
+            why.append(f"{b}가 200일선 대비 {dist * 100:+.1f}% → " + ("상승 국면 (2% 넘게 위로 올라선 뒤 아직 2% 넘게 내려가지 않음)" if code == "g" else "하락 국면 (2% 넘게 내려간 뒤 아직 2% 넘게 회복하지 않음)"))
+            why.append(EV["lev"] if code == "g" else EV["lev_bad"] + ". 이 구간엔 1배로 바꾸거나 현금으로 쉬는 쪽이 나았음")
+            notes.append("내 하락 단계 규칙: " + G["tier"]["why"][t] + " (과거 비교: " + EV["sleeve"] + ")")
+            if f.vol.iloc[-1] > 0.35:
+                tags.append(f"변동성 {f.vol.iloc[-1] * 100:.0f}%")
+        elif t == "TLT":
+            verdict, tone = V_LABEL["tlt"][code]
+            why.append(f"60일 주식·채권 상관 {sbc:+.2f} → " + ("반대로 움직이는 중" if code == "g" else "같이 움직이는 중" if code == "y" else "관계 약함"))
+            why.append(EV["tlt"])
+            dfn = [x for x in ("SPY", "QQQ", "SCHD") if x in frames and frames[x].defense.iloc[-1]]
+            if dfn:
+                why.append(f"{', '.join(dfn)} 방어 구간 → 피할 곳으로 " + ("TLT가 적합" if code == "g" else "TLT보다 현금이 나음"))
         else:
-            dq = t == "QQQ" and deep
-            score = equity_score(fear, mac, greed, dq)
-            verdict, tone = EQ_LABEL[max(-2, min(2, score))]
-            if fear and not dq:
-                why.append("극단적 공포(+1): " + _sig(REPORT, t, "fg25", "252"))
-            elif fear:
-                why.append("극단적 공포지만 QQQ가 200일선보다 10% 넘게 아래 → 0점 (깊은 하락장에선 과거 성과가 나빴음): " + _sig(REPORT, t, "deep200"))
+            verdict, tone = V_LABEL["eq"][code]
+            m10 = bool(f.m10.iloc[-1])
+            why.append(f"200일선 대비 {dist * 100:+.1f}% → " + ("상승 국면" if f.up.iloc[-1] else "하락 국면") + f" · 월말 10개월선 {'위' if m10 else '아래'} · 물가·금리 {'나쁨' if (f.infl_bad.iloc[-1] and not f.rate_fall.iloc[-1]) else '나쁘지 않음'}")
+            if code == "y":
+                why.append(EV["defense"] + ". 피할 곳: " + ("TLT (주식과 반대로 움직이는 중)" if sbc < 0 else "현금 (TLT가 주식과 같이 움직이는 중)"))
+            elif code == "n":
+                why.append("하락 국면이지만 방어 조건(10개월선 아래 + 물가·금리 나쁨)은 아님 → 계속 보유가 과거엔 나았음 (시장을 떠나 있는 비용이 컸음)")
             else:
-                why.append("극단적 공포 아님 (0)")
-            why.append(G["macro"]["why"][t] if "macro" in G else "물가·금리 자료 없음")
-            if greed:
-                why.append("과열(−1): " + _sig(REPORT, t, "hot"))
-        if t != "TLT":
-            if below or ta_down:
+                why.append("상승 국면 → 계속 보유")
+            if code != "g":
                 tags.append("낙폭 위험 큼")
-                r = next((x for x in REPORT.get(t, []) if x["id"] == "below200"), None)
-                if below and r and r.get("worst"):
-                    why.append(f"200일선 아래: 과거 이런 날 산 뒤 3개월 안에 보통 {r['worst']['med']:.1f}%, 나쁠 땐 {r['worst']['p10']:.1f}%까지 빠짐")
-                if ta_down:
-                    why.append(f"기술적 분석 하락 우위({tt['total']:+.1f}): 1963년 이후 S&P500에서 이런 때 이후 3개월 최악 낙폭이 평소보다 {TA_RISK_EVIDENCE}%p 더 깊었음")
-            elif f.aligned.iloc[-1] and t in ("SPY", "QQQ", "SCHD"):
-                tags.append("추세 양호")
-        notes = [f"{g['name']}: {g['why'].get(t, '-')}" for g in groups if g["id"] in ("ta", "rel") and g["why"].get(t, "-") not in ("-", "기술적 분석 없음")]
-        tilt = {g["id"]: tv(g["id"], t) for g in groups}
-        tot = sum(g["hist"][t] for g in groups if t in g["hist"])
         rows.append({"id": t, "name": NAMES[t], "verdict": verdict, "tone": tone, "tags": tags, "why": why, "notes": notes,
-                     "score": score, "tilt": tilt, "total": int(tot.iloc[-1]), "analog": an.get(t), "bt": _bt_total(tot, f.close)})
-    tier_on = any(tv("tier", t) > 0 for t in ("SSO", "QLD"))
-    cv, ct = (("쓰는 쪽 (정해 둔 비율만큼)", "buy") if tier_on else ("일부 쓰는 쪽", "buy") if fear else
-              ("아껴 둠", "caution") if greed else ("그대로", "hold"))
-    cwhy = [G["tier"]["why"]["CASH"]]
-    if fear:
-        cwhy.append("극단적 공포 구간 → 대기자금 일부를 쓰는 쪽")
-    if greed:
-        cwhy.append("과열 구간 → 대기자금은 아껴 둠")
-    if sbc > 0:
-        cwhy.append("채권이 주식과 같이 움직이는 중 → 방어 자산으로는 현금이 나음")
-    rows.append({"id": "CASH", "name": NAMES["CASH"], "verdict": cv, "tone": ct, "tags": [], "why": cwhy, "notes": [],
-                 "score": None, "tilt": {g["id"]: tv(g["id"], "CASH") for g in groups}, "total": None, "analog": None, "bt": []})
+                     "score": None, "tilt": {g["id"]: int(g["hist"][t].iloc[-1]) for g in groups if t in g["hist"]},
+                     "total": None, "analog": an.get(t), "bt": []})
+    if "SPY" in frames:
+        f = frames["SPY"]
+        code = "g" if f.up.iloc[-1] else "y"
+        verdict, tone = V_LABEL["cash"][code]
+        why = [("SPY 상승 국면 → 대기자금을 2배(SSO)로 운용" if code == "g" else "SPY 하락 국면 → 대기자금은 현금으로 보관 (기준금리 이자)"), EV["sleeve"]]
+        notes = ["내 하락 단계 규칙: " + G["tier"]["why"]["CASH"], "QQQ 쪽으로 운용하고 싶으면 QLD 판정(QQQ 국면)을 보면 됨"]
+        rows.append({"id": "CASH", "name": NAMES["CASH"], "verdict": verdict, "tone": tone, "tags": [], "why": why, "notes": notes,
+                     "score": None, "tilt": {g["id"]: int(g["hist"]["CASH"].iloc[-1]) for g in groups}, "total": None, "analog": None, "bt": []})
     return {"rows": rows}
 
 
@@ -656,6 +681,7 @@ def market_summary(m: pd.DataFrame, frames: dict, groups: list[dict], comb: dict
     out.append(f"채권: 주식·채권 60일 상관 {c:+.2f} → " + ("TLT가 주식 하락을 막아 줄 가능성 높음." if c < -0.3 else "TLT 방어 기대 낮음, 방어는 현금 쪽." if c > 0 else "방어 효과 애매."))
     rows = comb["rows"]
     out.append("판정: " + " · ".join(f"{r['id'] if r['id'] != 'CASH' else '대기자금'} {r['verdict']}" for r in rows) + ".")
+    out.append("판정은 200일선 ±2% 띠와 월말 기준이라 1년에 1~2번 정도만 바뀝니다.")
     return out
 
 
@@ -672,7 +698,7 @@ def build_all(ctx, ta_today: dict | None) -> tuple[dict, dict, pd.DataFrame]:
     tier = ctx.rules.get("tiers", [{"drawdown": 0.10}])[0]["drawdown"] if ctx.rules else 0.10
     return {"groups": view, "combine": comb, "signals": REPORT, "walk": walkforward_report(frames),
             "vhist": (vh := verdict_history(frames, m, tier)),
-            "dca": dca_backtest(frames, vh, ctx.level("DFF") if ctx.has("DFF") else (ctx.level("DGS2") if ctx.has("DGS2") else None)),
+            "bt": verdict_backtest(ctx, frames, m, ctx.level("DFF") if ctx.has("DFF") else (ctx.level("DGS2") if ctx.has("DGS2") else None)),
             "summary": market_summary(m, frames, groups, comb)}, frames, m
 
 
@@ -681,134 +707,131 @@ TONE_CODE = {"buy": "g", "hold": "n", "caution": "y"}
 
 
 def verdict_history(frames: dict, m: pd.DataFrame, tier: float = 0.10, start: str = "2003-01-01") -> dict:
-    """상품별 일별 판정 색(g 초록 / n 회색 / y 노랑 / - 자료 없음)과 그 기록의 성적.
-    오늘의 판단과 같은 규칙. 단 기술적 분석 꼬리표는 빼고, 그날까지의 자료만 쓴다."""
+    """상품별 일별 판정 색(g / n / y / -)과 색별 이후 성적·바뀌는 빈도. 오늘의 판단과 같은 규칙, 그날까지의 자료만."""
     idx = m.index[m.index >= start]
     mm = m.reindex(idx)
-    fear, greed = mm.fear.fillna(False), mm.greed.fillna(False)
-    mac = mm.macro.fillna(0).astype(int)
     out = {"dates": [d.strftime("%Y-%m-%d") for d in idx], "prod": {}}
-    for t in PRODUCTS:
-        if t not in frames:
+    for t in PRODUCTS + ["CASH"]:
+        src = "SPY" if t == "CASH" else t
+        if src not in frames:
             continue
-        f = frames[t].reindex(idx)
-        if t in ("SPY", "QQQ", "SCHD"):
-            deep = (f.dist200 < -0.10) if t == "QQQ" else pd.Series(False, index=idx)
-            sc = ((fear & ~deep).astype(int) + mac - greed.astype(int)).clip(-2, 2)
-            code = np.where(sc >= 1, "g", np.where(sc <= -1, "y", "n"))
-        elif t == "TLT":
-            sc = None
-            code = np.where(mm.sbc < -0.3, "g", np.where(mm.sbc > 0, "y", "n"))
-        else:
-            sc = None
-            code = np.where(f.dd <= -tier, "g", np.where(greed, "y", "n"))
-        code = pd.Series(code, index=idx).where(f.close.notna(), "-")
+        f = frames[src].reindex(idx)
+        code = verdict_codes(f, mm, t, f.up if t == "CASH" else None)
         valid = code != "-"
-        c = f.close
+        px = frames["SSO" if t == "CASH" and "SSO" in frames else src].close
         st = {}
         for k in ("g", "n", "y"):
-            s = stats(frames[t].close, (code == k).reindex(frames[t].index).fillna(False))
-            st[k] = {"share": round(float((code[valid] == k).mean() * 100)), "s": s}
+            mk = (code == k).reindex(px.index).fillna(False)
+            st[k] = {"share": round(float((code[valid] == k).mean() * 100)), "s": stats(px, mk) if mk.any() else None}
         v = code[valid]
         runs = (v != v.shift()).cumsum()
         rl = v.groupby(runs).size()
         years = max((v.index[-1] - v.index[0]).days / 365.25, 0.1)
-        # 적립식 비교: 매달 말 1씩 넣는다. 기본은 매달 1 전부 매수, 판정을 따르면 초록 1.5 · 회색 1 · 노랑 0.5 (남은 돈은 현금으로 들고 있다가 초록에 씀)
-        dca = None
-        if t != "TLT":
-            me = c[valid].resample("ME").last().dropna()
-            cm = code[valid].resample("ME").last().reindex(me.index)
-            u_base = u_rule = cash = 0.0
-            for d, p in me.items():
-                u_base += 1 / p
-                cash += 1
-                spend = min(cash, {"g": 1.5, "n": 1.0, "y": 0.5}.get(cm[d], 1.0))
-                u_rule += spend / p
-                cash -= spend
-            n = len(me)
-            last = me.iloc[-1]
-            dca = {"months": n, "base": round(u_base * last / n, 2), "rule": round((u_rule * last + cash) / n, 2),
-                   "cash": round(cash / n * 100, 1), "from": me.index[0].strftime("%Y-%m")}
         out["prod"][t] = {"code": "".join(code.values), "stats": st, "changes": round(float((v != v.shift()).sum() - 1) / years, 1),
-                          "run_med": int(rl.median()), "run_mean": int(round(rl.mean())), "dca": dca,
-                          "score": [None if pd.isna(x) else int(x) for x in sc] if sc is not None else None}
+                          "run_med": int(rl.median()), "run_mean": int(round(rl.mean())), "dca": None, "score": None}
     return out
 
 
-# ---------- 판정을 따른 적립식 검증 (매달 말 실행, 남는 현금은 단기금리 이자)
-STRATS = [
-    ("A", "단순 적립", "매달 1씩 그냥 매수"),
-    ("B", "금액 조절", "초록 1.5 · 회색 1 · 노랑 0.5 (남은 돈은 현금, 다음에 씀)"),
-    ("C", "노랑이면 쉬기", "노랑 달엔 안 사고 현금으로, 노랑이 아닌 달에 모아 둔 돈까지 매수"),
-    ("D0", "적립 + 여윳돈 바로 투자", "매달 1.5씩 그냥 매수 (D와 같은 돈)"),
-    ("D", "적립 + 여윳돈은 초록에만", "매달 1은 그냥 매수, 0.5는 모아 두었다가 초록 달에 한꺼번에 매수"),
-]
+# ---------- 새 판정 검증 (ETF 실제 가격)
+def _perf(r: pd.Series, rf: pd.Series) -> dict:
+    r = r.dropna()
+    eq = (1 + r).cumprod()
+    yrs = len(r) / 252
+    vol = r.std() * np.sqrt(252)
+    ex = (r - rf.reindex(r.index).fillna(0)).mean() * 252
+    return {"cagr": round((eq.iloc[-1] ** (1 / yrs) - 1) * 100, 1), "mdd": round(float((eq / eq.cummax() - 1).min() * 100)),
+            "sharpe": round(ex / vol, 2) if vol else None, "y1": round(float((eq / eq.shift(252) - 1).min() * 100))}
 
 
-def _irr(flows: list[float]) -> float:
-    """월 현금흐름(넣은 돈은 −, 마지막 평가액은 +)의 연 수익률."""
-    lo, hi = -0.2, 0.2  # 월 수익률 범위
-    f = lambda r: sum(c / (1 + r) ** i for i, c in enumerate(flows))
-    if f(lo) * f(hi) > 0:
-        return float("nan")
-    for _ in range(80):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if f(lo) * f(mid) > 0 else (lo, mid)
-    return ((1 + (lo + hi) / 2) ** 12 - 1) * 100
+def _win(r: pd.Series, base: pd.Series, years: int = 5) -> int | None:
+    a, b = (1 + r).cumprod(), (1 + base).cumprod()
+    n, tot, w = years * 252, 0, 0
+    for i in range(0, len(a) - n, 21):
+        tot += 1
+        w += a.iloc[i + n] / a.iloc[i] > b.iloc[i + n] / b.iloc[i]
+    return round(w / tot * 100) if tot else None
 
 
-def _sim(px: pd.Series, code: pd.Series, rate: pd.Series, key: str, irr: bool = True) -> tuple[float, float, float]:
-    """한 전략: (넣은 돈 대비 배수, 연 수익률 %, 끝에 남은 현금 비율 %)."""
-    units = cash = paid = 0.0
-    flows = []
-    for d, p in px.items():
-        cash *= 1 + rate.get(d, 0.0) / 100 / 12
-        c = code.get(d, "n")
-        add = 1.5 if key in ("D0", "D") else 1.0
-        paid += add
-        flows.append(-add)
-        cash += add
-        if key == "A" or key == "D0":
-            spend = cash
-        elif key == "B":
-            spend = min(cash, {"g": 1.5, "n": 1.0, "y": 0.5}.get(c, 1.0))
-        elif key == "C":
-            spend = 0.0 if c == "y" else cash
-        else:  # D
-            spend = cash if c == "g" else min(cash, 1.0)
-        units += spend / p
-        cash -= spend
-    val = units * px.iloc[-1] + cash
-    flows[-1] += val
-    return val / paid, (_irr(flows) if irr else float("nan")), cash / val * 100 if val else 0.0
-
-
-def dca_backtest(frames: dict, vh: dict, cash_rate: pd.Series | None, win_years: int = 5) -> dict:
-    """전체 기간 결과 + 5년씩 끊은 구간(매달 시작)에서 단순 적립을 이긴 비율."""
-    dates = pd.DatetimeIndex(vh["dates"])
-    out = {"strats": [{"id": k, "name": n, "how": h} for k, n, h in STRATS], "prod": {},
-           "rate": "기준금리" if cash_rate is not None else "없음(0%)"}
-    for t in ("SPY", "QQQ", "SCHD", "SSO", "QLD"):
-        if t not in vh["prod"] or t not in frames:
+def _tier(core_r, lev_r, cash_r, px, reserve=0.2, tiers=((0.10, 0.15), (0.20, 0.25), (0.30, 0.30), (0.40, 0.30)), exit_gain=0.5):
+    """80% 1배 + 20% 대기자금을 하락 단계 규칙대로 (tools/redesign_study.py 의 tier_rule 과 같음)."""
+    core, cash, lots, peak, hit = 1 - reserve, reserve, [], px.iloc[0], set()
+    out = np.zeros(len(px))
+    cr, lr, rr, pv = core_r.values, lev_r.values, cash_r.values, px.values
+    for i in range(1, len(pv)):
+        v0 = core + cash + sum(l[0] for l in lots)
+        core *= 1 + cr[i]
+        cash *= 1 + rr[i]
+        for l in lots:
+            l[0] *= 1 + lr[i]
+            l[1] *= 1 + lr[i]
+        out[i] = (core + cash + sum(l[0] for l in lots)) / v0 - 1
+        if pv[i] >= peak:
+            peak = pv[i]
+            if hit or lots:
+                core += sum(l[0] for l in lots)
+                lots, hit = [], set()
+                tot = core + cash
+                core, cash = tot * (1 - reserve), tot * reserve
             continue
-        code = pd.Series(list(vh["prod"][t]["code"]), index=dates)
-        code = code[code != "-"]
-        px = frames[t].close.reindex(code.index).resample("ME").last().dropna()
-        cm = code.resample("ME").last().reindex(px.index)
-        rate = (cash_rate.resample("ME").mean().reindex(px.index).ffill().fillna(0) if cash_rate is not None
-                else pd.Series(0.0, index=px.index))
-        full = {k: _sim(px, cm, rate, k) for k, _, _ in STRATS}
-        n = win_years * 12
-        wins = {"B": 0, "C": 0, "D": 0}
-        tot = 0
-        for s0 in range(0, len(px) - n + 1, 1):
-            sl = px.iloc[s0:s0 + n]
-            r = {k: _sim(sl, cm, rate, k, irr=False)[0] for k in ("A", "B", "C", "D0", "D")}
-            tot += 1
-            wins["B"] += r["B"] > r["A"]
-            wins["C"] += r["C"] > r["A"]
-            wins["D"] += r["D"] > r["D0"]
-        out["prod"][t] = {"from": px.index[0].strftime("%Y-%m"), "months": len(px),
-                          "full": {k: {"mult": round(v[0], 2), "irr": round(v[1], 1), "cash": round(v[2], 1)} for k, v in full.items()},
-                          "win": {k: round(v / tot * 100) if tot else None for k, v in wins.items()}, "windows": tot}
+        dd = pv[i] / peak - 1
+        for k, (th, pct) in enumerate(tiers):
+            if dd <= -th and k not in hit:
+                hit.add(k)
+                amt = min(cash, (core + cash + sum(l[0] for l in lots)) * reserve * pct)
+                cash -= amt
+                lots.append([amt, 1.0])
+        keep = []
+        for l in lots:
+            if l[1] >= 1 + exit_gain:
+                core += l[0]
+            else:
+                keep.append(l)
+        lots = keep
+    return pd.Series(out, index=px.index)
+
+
+def verdict_backtest(ctx, frames: dict, m: pd.DataFrame, cash_rate: pd.Series | None) -> dict:
+    out = {"reserve": {}, "defense": {}, "rate": "기준금리" if cash_rate is not None else "0%"}
+    for base, lev in (("SPY", "SSO"), ("QQQ", "QLD")):
+        if base not in frames or lev not in frames:
+            continue
+        idx = frames[lev].close.dropna().index
+        idx = idx[200:]
+        b = frames[base].close.reindex(idx).pct_change().fillna(0)
+        l2 = frames[lev].close.reindex(idx).pct_change().fillna(0)
+        rf = (cash_rate.reindex(idx, method="ffill").fillna(0) / 100 / 252) if cash_rate is not None else pd.Series(0.0, index=idx)
+        up = frames[base].up.reindex(idx).fillna(False).astype(bool)
+        px = frames[base].base.reindex(idx)
+        S = {
+            "keep": ("80% 주식 + 20% 현금 보관", 0.8 * b + 0.2 * rf),
+            "tier": ("80% + 20%를 하락 단계 규칙대로 (내 규칙)", _tier(b, l2, rf, px)),
+            "all": ("100% 주식 (대기자금도 바로 투자)", b),
+            "new": (f"80% + 20%는 새 판정대로 (상승 국면 {lev}, 하락 국면 현금)", 0.8 * b + 0.2 * np.where(up, l2, rf)),
+        }
+        rows = []
+        for k, (lab, r) in S.items():
+            r = pd.Series(np.asarray(r, dtype=float), index=idx)
+            rows.append({"id": k, "name": lab, **_perf(r, rf), "win_keep": _win(r, S["keep"][1]) if k != "keep" else None,
+                         "win_all": _win(r, pd.Series(np.asarray(S["all"][1], dtype=float), index=idx)) if k != "all" else None})
+        out["reserve"][base] = {"from": idx[0].strftime("%Y-%m"), "rows": rows}
+    tl = frames.get("TLT")
+    for t in ("SPY", "QQQ", "SCHD"):
+        if t not in frames:
+            continue
+        f = frames[t]
+        idx = f.close.dropna().index[252:]
+        r = f.close.reindex(idx).pct_change().fillna(0)
+        rf = (cash_rate.reindex(idx, method="ffill").fillna(0) / 100 / 252) if cash_rate is not None else pd.Series(0.0, index=idx)
+        dfn = f.defense.reindex(idx).fillna(False).astype(bool)
+        tr = tl.close.reindex(idx).pct_change().fillna(0) if tl is not None else rf
+        neg = (m.sbc.reindex(idx).shift(1) < 0).fillna(False)
+        S = {"hold": ("계속 보유", r), "cash": ("방어 구간엔 현금", np.where(dfn, rf, r)),
+             "smart": ("방어 구간엔 TLT(상관 마이너스일 때) 또는 현금", np.where(dfn, np.where(neg, tr, rf), r))}
+        rows = []
+        for k, (lab, x) in S.items():
+            x = pd.Series(np.asarray(x, dtype=float), index=idx)
+            rows.append({"id": k, "name": lab, **_perf(x, rf), "win": _win(x, r) if k != "hold" else None})
+        out["defense"][t] = {"from": idx[0].strftime("%Y-%m"), "rows": rows, "days": round(float(dfn.mean() * 100))}
     return out
+
+

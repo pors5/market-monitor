@@ -242,14 +242,6 @@ def test_analog_judge_rule():
     assert S.judge(good) == "유리" and S.judge(bad) == "불리" and S.judge(few) == "자료 부족"
 
 
-def test_equity_score_and_labels():
-    from monitor import signals as S
-    assert S.equity_score(True, 1, False, False) == 2            # 공포 + 금리 하락
-    assert S.equity_score(True, 0, False, True) == 0             # QQQ 깊은 하락: 공포 점수 없음
-    assert S.equity_score(False, -1, True, False) == -2          # 물가 부담 + 과열
-    assert S.EQ_LABEL[1][0] == "분할 매수 우위" and S.EQ_LABEL[-1][0] == "보수적으로"
-
-
 def test_tf_score_series_matches_live_analysis():
     from monitor import technical as T
     rng = np.random.default_rng(3)
@@ -260,30 +252,37 @@ def test_tf_score_series_matches_live_analysis():
     assert hist.iloc[-1] == pytest.approx(live["score"] - bias)
 
 
-def test_verdict_history_codes():
+def test_band_state_needs_two_percent_to_flip():
     from monitor import signals as S
-    n = 600
-    rng = np.random.default_rng(5)
-    spy = ser(100 * np.cumprod(1 + rng.normal(0.0004, 0.01, n)), "2010-01-01")
-    tlt = ser(100 * np.cumprod(1 + rng.normal(0.0001, 0.006, n)), "2010-01-01")
-    vix = ser(np.r_[np.full(300, 18.0), np.full(300, 35.0)], "2010-01-01")   # 뒤 절반은 공포
-    ctx = Ctx(prices=pd.DataFrame({"SPY": spy, "TLT": tlt, "VIX": vix}), fred={}, rules=RULES)
-    m = S.market_frame(ctx)
-    fr = {t: S.product_frame(ctx, t, m) for t in ("SPY", "TLT")}
-    S.REPORT = S.signal_report(ctx, fr)
-    v = S.verdict_history(fr, m, start="2010-01-01")
-    code = v["prod"]["SPY"]["code"]
-    assert len(code) == n and set(code) <= set("gny-")
-    assert code[-1] == "g" and code[100] == "n"   # 공포 구간은 초록, 평소는 회색 (물가·금리 자료 없음 → 0)
-    assert v["prod"]["SPY"]["dca"]["months"] > 20
+    px = ser([100.0] * 220 + [101.0] * 5 + [103.0] * 5 + [101.0] * 5 + [97.0] * 5)
+    st = S.band_state(px)
+    assert not st.iloc[224]                  # 200일선 +1%: 아직 하락(초기) 상태 유지
+    assert st.iloc[226]                      # +3% 다음 날부터 상승 국면
+    assert st.iloc[233]                      # +1%로 내려와도 유지
+    assert not st.iloc[-1]                   # −3% 다음 날부터 하락 국면
 
 
-def test_dca_strategies():
+def test_verdict_codes_new_rules():
     from monitor import signals as S
-    px = pd.Series([100.0, 50.0, 100.0], index=pd.date_range("2020-01-31", periods=3, freq="ME"))
-    code = pd.Series(["y", "g", "n"], index=px.index)
-    zero = pd.Series(0.0, index=px.index)
-    a = S._sim(px, code, zero, "A")[0]      # 1/100+1/50+1/100 단위 → 4단위 × 100 / 3
-    assert a == pytest.approx(4 / 3)
-    c = S._sim(px, code, zero, "C")[0]      # 노랑 달 쉼 → 둘째 달에 2 투입(4단위) + 셋째 달 1 → 5단위
-    assert c == pytest.approx(5 / 3)
+    idx = pd.bdate_range("2020-01-01", periods=4)
+    f = pd.DataFrame({"close": 1.0, "up": [True, False, False, True], "defense": [False, False, True, False]}, index=idx)
+    m = pd.DataFrame({"sbc": [-0.5, 0.1, 0.0, -0.1]}, index=idx)
+    assert "".join(S.verdict_codes(f, m, "SPY")) == "gnyg"
+    assert "".join(S.verdict_codes(f, m, "SSO")) == "gyyg"
+    assert "".join(S.verdict_codes(f, m, "TLT")) == "gynn"
+
+
+def test_tier_rule_simulation_deploys_and_resets():
+    from monitor import signals as S
+    idx = pd.bdate_range("2020-01-01", periods=6)
+    px = pd.Series([100, 89, 80, 100, 101, 102], index=idx, dtype=float)
+    core = px.pct_change().fillna(0)
+    lev = 2 * core
+    cash = pd.Series(0.0, index=idx)
+    r = S._tier(core, lev, cash, px)
+    eq = (1 + r).cumprod()
+    # 하락 중엔 1배(80%)보다 더 빠지고(2배 몫), 회복하면 다시 같은 비율로 돌아와 이후엔 80% 주식 수익만
+    assert eq.iloc[2] < 1 + 0.8 * (80 / 100 - 1) + 1e-9
+    w = 0.8 * 1.01 / (0.8 * 1.01 + 0.2)     # 회복 뒤 80/20으로 맞춘 다음, 비중은 가격 따라 움직임
+    assert r.iloc[5] == pytest.approx(w * (102 / 101 - 1))
+
