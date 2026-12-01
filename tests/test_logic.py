@@ -145,6 +145,8 @@ def test_fear_greed_parse_and_view(monkeypatch):
     from monitor import data, report
     hist = {"history": [{"date": "2026-01-02T00:00:00.000Z", "score": 71.2, "rating": "greed"},
                         {"date": "2026-01-05T00:00:00.000Z", "score": 20.0, "rating": "extreme fear"}]}
+    csv = data.parse_fg_csv("Date,Fear Greed,Rating\n2011-01-03,68.0,greed\n2026-12-01,28.8,fear\n")
+    assert csv["FEAR_GREED"].iloc[-1] == 28.8 and csv.index[-1] == pd.Timestamp("2026-12-01")
     df = data.parse_fg_history(hist)
     assert list(df["FEAR_GREED"]) == [71.2, 20.0] and df.index[0] == pd.Timestamp("2026-01-02")
     parts = data.parse_fg_parts({"components": [

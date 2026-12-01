@@ -95,7 +95,7 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 <section id="s-cards"><h2>나만의 보조지표</h2><p class="sub">작은 선은 최근 흐름입니다. 정의는 config/indicators.yaml</p><div class="cards" id="cards"></div></section>
 
 <section id="s-fg">
-  <h2>공포탐욕지수</h2><p class="sub">0 극단적 공포 ~ 100 극단적 탐욕. 실선은 CNN 값, 점선은 시장 데이터로 직접 계산한 값.</p>
+  <h2>공포탐욕지수</h2><p class="sub">0 극단적 공포 ~ 100 극단적 탐욕. CNN 값. 아래 범례의 '직접 계산'을 누르면 시장 데이터로 계산한 값을 겹쳐 봅니다.</p>
   <div id="fg"></div>
   <div class="ctrl" id="fg-period"></div>
   <div class="chart" id="fg-chart" style="height:240px"></div>
@@ -227,14 +227,14 @@ function drawFG(){
     x = [...g.keys()]; yr = [...g.values()].map(o => avg(o.r)); yc = [...g.values()].map(o => avg(o.c));
   }
   const traces = [];
-  if (f.rep.length) traces.push({x, y: yr, type: 'scatter', mode: 'lines', name: '직접 계산', line: {width: 1.5, dash: 'dot', color: css('--accent')}, hovertemplate: '%{y:.0f}'});
+  if (f.rep.length) traces.push({x, y: yr, type: 'scatter', mode: 'lines', name: '직접 계산', visible: f.source === 'CNN' ? 'legendonly' : true, line: {width: 1.5, dash: 'dot', color: css('--accent')}, hovertemplate: '%{y:.0f}'});
   if (f.cnn.length) traces.push({x, y: yc, type: 'scatter', mode: 'lines', name: 'CNN', connectgaps: false, line: {width: 2, color: css('--text')}, hovertemplate: '%{y:.0f}'});
   const bands = [[0, 25], [25, 45], [45, 56], [56, 76], [76, 100]], btone = ['fear2', 'fear1', 'mid', 'greed1', 'greed2'];
   const shapes = bands.map(([a, b], i) => ({type: 'rect', xref: 'paper', x0: 0, x1: 1, y0: a, y1: b, line: {width: 0},
     fillcolor: fgColor(btone[i]), opacity: i === 2 ? 0.06 : (i % 4 === 0 ? 0.16 : 0.08), layer: 'below'}));
   Plotly.react(ch, traces, baseLayout({showlegend: true, shapes, yaxis: Object.assign(axStyle(), {range: [0, 100], tickvals: [0, 25, 45, 55, 75, 100]})}), CFG);
   const notes = [];
-  if (f.cnnRange) notes.push(`CNN 값: ${f.cnnRange[0]}~${f.cnnRange[1]} 중 받은 구간만 (2011~2023 공개 모음 + oanor 최근 1년). 빈 구간은 선이 끊깁니다.`);
+  if (f.cnnRange) notes.push(`CNN 값 ${f.cnnRange[0]}~${f.cnnRange[1]}: 공개 데이터셋 whit3rabbit/fear-greed-data (+ 키가 있으면 oanor 최근 1년). 2020년 이전은 옛 기록이라 빈 날이 조금 있습니다.`);
   notes.push('직접 계산: 모멘텀·VIX·안전자산·정크본드 4요소를 각각 최근 2년 안 백분위로 매기고, 2011~2018 CNN 값에 맞춘 가중치로 합침. CNN의 주가 강도·시장 폭·풋/콜이 빠져 있어 평균 8점쯤 차이 납니다.');
   if (agg) notes.push(agg === 'M' ? '10년 이상은 월간 평균으로 그립니다.' : '5년은 주간 평균으로 그립니다.');
   if (f.corr != null) notes.push(`겹치는 기간: 상관계수 ${f.corr.toFixed(2)}, 평균 차이 ${f.mae.toFixed(1)}점, 50 위/아래 일치 ${f.side}%.`);
