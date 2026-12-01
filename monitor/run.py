@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from . import alerts, data, indicators, report, rules
+from . import alerts, data, indicators, report, rules, signals
 
 
 def load_yaml(name: str) -> dict:
@@ -37,13 +37,17 @@ def main(argv=None) -> None:
     cards = indicators.compute_all(ctx, ind_cfg["cards"])
     results = rules.evaluate(ctx, rules_cfg)
 
+    # 판정은 알림과 페이지가 같이 쓰므로 한 번만 계산
+    ta, pstats = report._safe("기술적 분석", lambda: report.ta_data(ctx), ({}, {}))
+    judge, frames, m = report._safe("종합 판단", lambda: signals.build_all(ctx, ta), (None, {}, None))
+
     site = Path(a.site)
     prev = alerts.load_state(site / "state.json")
-    state = alerts.build_state(ctx, results, rules_cfg["macro_alerts"])
+    state = alerts.build_state(ctx, results, rules_cfg["macro_alerts"], judge)
     msgs = alerts.diff(prev, state, ctx, results, rules_cfg)
 
     wanted = list(uni["products"]) + list(uni["market"]) + list(uni["fred"]) + ["FEAR_GREED"]
-    report.build(ctx, cards, results, rules_cfg, ind_cfg, msgs, site / "index.html", wanted)
+    report.build(ctx, cards, results, rules_cfg, ind_cfg, msgs, site / "index.html", wanted, pre=(ta, pstats, judge, frames, m))
     (site / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"페이지: {site / 'index.html'} · 알림 {len(msgs)}건")
     if msgs and not a.no_alert:

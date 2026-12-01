@@ -18,5 +18,13 @@ leverage_cap_pct: 30
 # 매도: 이전 고점 회복 또는 2배 포지션 수익이 이 값 이상, 먼저 오는 쪽
 exit_gain: 0.50
 
+# 텔레그램 알림 기준
+#   verdict: 새 판정(오늘의 판단)의 색이 바뀔 때 (2배 보유/쉬기, 방어 구간, TLT 방어처, 대기자금 운용)
+#   tier: 위 하락 단계 규칙 (단계 도달, 고점 회복, +50%)
+#   both: 둘 다
+alert_mode: verdict
+# 판정이 회색(애매)을 자주 오가는 상품: 초록↔노랑으로 바뀔 때만 알림 (TLT는 회색까지 세면 1년에 8번쯤 바뀜)
+alert_quiet: [TLT]
+
 # 알림을 보낼 거시지표 (새 발표가 올라오면)
 macro_alerts: [CPIAUCSL, PPIFIS, UNRATE]

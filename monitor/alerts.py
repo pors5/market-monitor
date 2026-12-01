@@ -12,8 +12,15 @@ import urllib.request
 from .data import monthly
 
 
-def build_state(ctx, rule_results: list[dict], macro_ids: list[str]) -> dict:
-    st = {"rules": {}, "macro": {}}
+TONE_CODE = {"buy": "g", "hold": "n", "caution": "y"}
+DOT = {"g": "🟢", "n": "⚪", "y": "🟡"}
+
+
+def build_state(ctx, rule_results: list[dict], macro_ids: list[str], judge: dict | None = None) -> dict:
+    st = {"rules": {}, "macro": {}, "verdict": {}}
+    for r in ((judge or {}).get("combine") or {}).get("rows", []):
+        st["verdict"][r["id"]] = {"code": TONE_CODE.get(r["tone"], "n"), "label": r["verdict"], "name": r["name"],
+                                  "why": r["why"][0] if r["why"] else ""}
     for r in rule_results:
         st["rules"][r["index"]] = {
             "peak_date": str(r["peak_date"].date()),
@@ -42,8 +49,22 @@ def diff(prev: dict | None, new: dict, ctx, rule_results: list[dict], rules_cfg:
     if not prev:
         return []
     msgs = []
+    mode = rules_cfg.get("alert_mode", "verdict")
+    if mode in ("verdict", "both"):
+        # 판정 색이 바뀐 상품만 (이전 상태에 판정이 없으면 이번엔 기준만 저장)
+        quiet = set(rules_cfg.get("alert_quiet", []))
+        for pid, cur in new.get("verdict", {}).items():
+            old = prev.get("verdict", {}).get(pid)
+            if pid in quiet:  # 회색은 건너뛰고 마지막 초록·노랑과 비교 (그 값을 새 상태에 남긴다)
+                last = (old or {}).get("strong") or ((old or {}).get("code") if (old or {}).get("code") in ("g", "y") else None)
+                cur["strong"] = cur["code"] if cur["code"] in ("g", "y") else last
+                if old and last and cur["code"] in ("g", "y") and cur["code"] != last:
+                    msgs.append(f"{DOT[cur['code']]} {cur['name']}: {old['label']} → {cur['label']}\n· {cur['why']}")
+                continue
+            if old and (old["code"] != cur["code"] or old["label"] != cur["label"]):
+                msgs.append(f"{DOT[cur['code']]} {cur['name']}: {old['label']} → {cur['label']}\n· {cur['why']}")
     by_idx = {r["index"]: r for r in rule_results}
-    for idx, cur in new["rules"].items():
+    for idx, cur in (new["rules"].items() if mode in ("tier", "both") else []):
         old = prev.get("rules", {}).get(idx)
         if old is None:
             continue

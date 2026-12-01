@@ -8,6 +8,7 @@ from monitor.data import Ctx
 TIERS = [{"drawdown": 0.10, "deploy": 15}, {"drawdown": 0.20, "deploy": 25},
          {"drawdown": 0.30, "deploy": 30}, {"drawdown": 0.40, "deploy": 30}]
 RULES = {"indexes": {"IDX": "LEV"}, "tiers": TIERS, "leverage_cap_pct": 30, "exit_gain": 0.5}
+TIER_ALERT = {**RULES, "alert_mode": "tier"}
 
 
 def ser(vals, start="2020-01-01"):
@@ -54,10 +55,10 @@ def test_alert_diff_first_run_silent_then_new_tier():
     ctx = make_ctx([100, 95])
     r1 = rules.evaluate(ctx, RULES)
     s1 = alerts.build_state(ctx, r1, [])
-    assert alerts.diff(None, s1, ctx, r1, RULES) == []
+    assert alerts.diff(None, s1, ctx, r1, TIER_ALERT) == []
     ctx2 = make_ctx([100, 95, 88])
     r2 = rules.evaluate(ctx2, RULES)
-    msgs = alerts.diff(s1, alerts.build_state(ctx2, r2, []), ctx2, r2, RULES)
+    msgs = alerts.diff(s1, alerts.build_state(ctx2, r2, []), ctx2, r2, TIER_ALERT)
     assert len(msgs) == 1 and "−10%" in msgs[0]
 
 
@@ -67,7 +68,7 @@ def test_alert_recovery_message():
     s1 = alerts.build_state(ctx, r1, [])
     ctx2 = make_ctx([100, 88, 101])
     r2 = rules.evaluate(ctx2, RULES)
-    msgs = alerts.diff(s1, alerts.build_state(ctx2, r2, []), ctx2, r2, RULES)
+    msgs = alerts.diff(s1, alerts.build_state(ctx2, r2, []), ctx2, r2, TIER_ALERT)
     assert any("고점 회복" in m for m in msgs)
 
 
@@ -77,7 +78,7 @@ def test_macro_alert_on_new_release():
     r = rules.evaluate(ctx, RULES)
     s1 = alerts.build_state(ctx, r, ["CPIAUCSL"])
     ctx.fred["CPIAUCSL"] = cpi
-    msgs = alerts.diff(s1, alerts.build_state(ctx, r, ["CPIAUCSL"]), ctx, r, RULES)
+    msgs = alerts.diff(s1, alerts.build_state(ctx, r, ["CPIAUCSL"]), ctx, r, TIER_ALERT)
     assert len(msgs) == 1 and "CPIAUCSL" in msgs[0]
 
 
@@ -285,4 +286,33 @@ def test_tier_rule_simulation_deploys_and_resets():
     assert eq.iloc[2] < 1 + 0.8 * (80 / 100 - 1) + 1e-9
     w = 0.8 * 1.01 / (0.8 * 1.01 + 0.2)     # 회복 뒤 80/20으로 맞춘 다음, 비중은 가격 따라 움직임
     assert r.iloc[5] == pytest.approx(w * (102 / 101 - 1))
+
+
+def test_alert_on_verdict_change_only():
+    def judge(tone, label):
+        return {"combine": {"rows": [{"id": "SSO", "name": "SSO (S&P500 2배)", "tone": tone, "verdict": label, "why": ["SPY가 200일선 대비 +2.5% → 상승 국면"]}]}}
+    ctx = make_ctx([100.0] * 300)
+    r = rules.evaluate(ctx, RULES)
+    old_style = alerts.build_state(ctx, r, [])                      # 판정 없는 옛 상태
+    s1 = alerts.build_state(ctx, r, [], judge("caution", "2배 쉬는 구간"))
+    assert alerts.diff(old_style, s1, ctx, r, RULES) == []          # 처음엔 기준만 저장
+    assert alerts.diff(s1, s1, ctx, r, RULES) == []                 # 그대로면 알림 없음
+    s2 = alerts.build_state(ctx, r, [], judge("buy", "2배 보유 구간"))
+    msgs = alerts.diff(s1, s2, ctx, r, RULES)
+    assert len(msgs) == 1 and "2배 쉬는 구간 → 2배 보유 구간" in msgs[0] and msgs[0].startswith("🟢")
+    assert alerts.diff(s1, s2, ctx, r, TIER_ALERT) == []            # 하락 단계 모드면 판정 알림 없음
+
+
+def test_quiet_product_alerts_only_green_yellow_flips():
+    def st(code, label):
+        tone = {"g": "buy", "n": "hold", "y": "caution"}[code]
+        return alerts.build_state(ctx, r, [], {"combine": {"rows": [{"id": "TLT", "name": "TLT", "tone": tone, "verdict": label, "why": ["상관"]}]}})
+    ctx = make_ctx([100.0] * 300)
+    r = rules.evaluate(ctx, RULES)
+    cfg = {**RULES, "alert_quiet": ["TLT"]}
+    a, b, c = st("g", "방어처로 적합"), st("n", "방어 효과 애매"), st("y", "방어처로 부적합")
+    assert alerts.diff(a, b, ctx, r, cfg) == []          # 초록 → 회색: 알림 없음
+    assert b["verdict"]["TLT"]["strong"] == "g"          # 마지막 초록을 기억
+    msgs = alerts.diff(b, c, ctx, r, cfg)                # 회색 → 노랑: 초록에서 노랑으로 바뀐 셈
+    assert len(msgs) == 1 and msgs[0].startswith("🟡")
 

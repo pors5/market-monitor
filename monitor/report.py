@@ -333,10 +333,14 @@ def _safe(name, fn, default):
         return default
 
 
-def build(ctx, cards, rule_results, rules_cfg, ind_cfg, messages, out_path: Path, wanted=()):
+def build(ctx, cards, rule_results, rules_cfg, ind_cfg, messages, out_path: Path, wanted=(), pre=None):
+    """pre: run.py 에서 미리 계산한 (기술적 분석, 패턴 성적, 판정, 상품별 값, 시장 값). 없으면 여기서 계산."""
     empty_corr = {"names": {}, "unit": {}, "daily": {"dates": [], "v": {}}, "weekly": {"dates": [], "v": {}}}
-    ta, pstats = _safe("기술적 분석", lambda: ta_data(ctx), ({}, {}))
-    judge, frames, m = _safe("종합 판단", lambda: signals.build_all(ctx, ta), (None, {}, None))
+    if pre is None:
+        ta, pstats = _safe("기술적 분석", lambda: ta_data(ctx), ({}, {}))
+        judge, frames, m = _safe("종합 판단", lambda: signals.build_all(ctx, ta), (None, {}, None))
+    else:
+        ta, pstats, judge, frames, m = pre
     payload = {
         "updated": datetime.now(KST).strftime("%Y-%m-%d %H:%M KST"),
         "asof": ctx.level("SPY").index[-1].strftime("%Y-%m-%d"),

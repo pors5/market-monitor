@@ -28,7 +28,9 @@ SPY·QQQ·TLT·SCHD·QLD·SSO와 거시지표를 하루 2번 모아, 상관관�
    - 선택: `OANOR_API_KEY` (CNN 공포탐욕지수), `FRED_API_KEY` (기준금리·하이일드 스프레드)
 4. Actions 탭에서 `update` 워크플로를 한 번 수동 실행 → `gh-pages` 브랜치가 생긴다
 5. Settings → Pages에서 Source를 `gh-pages` 브랜치로 지정
-6. 이후 한국 시각 06:30·22:45쯤 자동 실행. 새 하락 단계, 매도 조건, CPI·PPI·실업률 발표가 있으면 텔레그램으로 알림
+6. 이후 한국 시각 06:30·22:45쯤 자동 실행. 오늘의 판단 색이 바뀌면(예: SSO 2배 쉬는 구간 → 2배 보유 구간) 바뀐 이유와 함께, CPI·PPI·실업률 발표가 있으면 텔레그램으로 알림
+   - 기준은 `config/rules.yaml`의 `alert_mode` (verdict 새 판정 / tier 하락 단계 규칙 / both). TLT처럼 회색을 자주 오가는 상품은 `alert_quiet`로 초록↔노랑만 알림
+   - 바꾼 뒤 첫 실행은 기준만 저장하고 판정 알림은 보내지 않는다
 
 ## 안드로이드 폰에 앱으로 설치 (PWA)
 
