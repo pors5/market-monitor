@@ -493,12 +493,26 @@ function drawCorr(){
 const HP = {p:'1년'};
 function drawHeat(){
   const h = D.heat, z = h.periods[HP.p];
+  // 칸이 정사각형에 가깝게: 높이를 폭에 맞추고(이름표·색 막대 자리만큼 뺌), 가로세로 눈금 비율을 1:1로 묶는다
+  const el = document.getElementById('heat');
+  const W = el.clientWidth || 340, narrow = W < 500;
+  el.style.height = Math.round(Math.min(600, Math.max(300, W - (narrow ? 20 : 120)))) + 'px';
   Plotly.react('heat', [{z, x:h.labels, y:h.labels, type:'heatmap', zmin:-1, zmax:1, xgap:2, ygap:2,
       colorscale:[[0, css('--div-neg')], [0.5, css('--div-mid')], [1, css('--div-pos')]],
       // 폰 폭에서는 칸 숫자가 겹치므로 빼고, 눌렀을 때 나오는 값으로만 본다
       text:z.map(r => r.map(v => v == null ? '' : v.toFixed(2))), texttemplate:innerWidth >= 640 ? '%{text}' : '', textfont:{size:9},
-      hovertemplate:'%{y} × %{x}<br>상관 %{z:.2f}<extra></extra>', colorbar:{thickness:10, tickfont:{color:css('--text2')}}}],
-    baseLayout({hovermode:'closest', margin:{l:90, r:10, t:10, b:90}, xaxis:Object.assign(axStyle(), {tickangle:-45}), yaxis:Object.assign(axStyle(), {autorange:'reversed'})}), CFG);
+      hovertemplate:'%{y} × %{x}<br>상관 %{z:.2f}<extra></extra>',
+      colorbar:narrow ? {thickness:8, orientation:'h', y:1.02, yanchor:'bottom', len:0.9, tickfont:{color:css('--text2'), size:10}}
+                      : {thickness:10, tickfont:{color:css('--text2')}}}],
+    baseLayout({hovermode:'closest', margin:{l:90, r:narrow ? 6 : 10, t:narrow ? 34 : 10, b:90},
+      xaxis:Object.assign(axStyle(), {tickangle:-45, constrain:'domain'}),
+      yaxis:Object.assign(axStyle(), {autorange:'reversed', scaleanchor:'x', scaleratio:1, constrain:'domain'})}), CFG)
+    .then(gd => {  // 이름표가 차지한 자리를 뺀 실제 그림 영역이 정사각형이 되도록 높이를 한 번 더 맞춤
+      const s = gd._fullLayout && gd._fullLayout._size;
+      if (!s) return;
+      const diff = s.w - s.h;
+      if (Math.abs(diff) > 6){ el.style.height = Math.round(Math.min(760, el.clientHeight + diff)) + 'px'; Plotly.Plots.resize(gd); }
+    });
 }
 
 // ---------- 비율·겹침
