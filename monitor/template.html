@@ -46,7 +46,7 @@ h2{font-size:17px;margin:0 0 4px}
 .card .t{font-size:13px;color:var(--text2)}
 .card .v{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}
 .badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;border:1px solid var(--line);margin-left:6px;vertical-align:middle}
-.badge i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.badge i{flex:0 0 8px;width:8px;height:8px;border-radius:50%;display:inline-block}
 .card .d{font-size:12px;color:var(--text2);margin-top:4px}
 .card svg{display:block;width:100%;height:36px;margin-top:6px}
 .ctrl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0 8px}
@@ -119,8 +119,8 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 .ref summary{color:var(--muted);font-size:12px;font-weight:700;margin:0}
 .ref li{color:var(--muted)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:12px;color:var(--text2);margin:0 0 10px;padding:6px 10px;border:1px solid var(--line);border-radius:8px}
-.legend span{display:inline-flex;align-items:center;gap:5px}
-.legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.legend span{display:inline-flex;align-items:flex-start;gap:5px}
+.legend i{flex:0 0 10px;width:10px;height:10px;margin-top:4px;border-radius:50%;display:inline-block}  /* 글이 줄바뀜돼도 동그라미가 눌리지 않게 */
 .tbl.fit table{min-width:0}
 .tbl.fit td{font-size:12px}
 .ch{font-size:15px;margin:14px 0 6px}
@@ -871,8 +871,10 @@ function drawHist(){
     {x, y: x.map(d => px.get(d) ?? null), type: 'scatter', mode: 'lines', name: VH.t, line: {width: 1.6, color: css('--text')}, hovertemplate: '%{y:.2f}<extra></extra>', yaxis: 'y'},
     {x, y: ['판정'], z, text: txt, type: 'heatmap', zmin: -1, zmax: 1, showscale: false, yaxis: 'y2', hovertemplate: '%{text}<extra></extra>',
      colorscale: [[0, col.y], [0.333, col.y], [0.334, col.n], [0.666, col.n], [0.667, col.g], [1, col.g]]}],
-    baseLayout({showlegend: false, hovermode: 'x', yaxis: Object.assign(axStyle(), {type: 'log', domain: [0.2, 1]}),
-      yaxis2: Object.assign(axStyle(), {domain: [0, 0.14], showticklabels: false})}), CFG);
+    // 날짜 축은 색 띠 아래에 (가격 칸에 붙이면 날짜 글자가 색 띠와 겹침)
+    baseLayout({showlegend: false, hovermode: 'x', xaxis: Object.assign(axStyle(), {anchor: 'y2'}),
+      yaxis: Object.assign(axStyle(), {type: 'log', domain: [0.24, 1]}),
+      yaxis2: Object.assign(axStyle(), {domain: [0, 0.13], showticklabels: false, showgrid: false, zeroline: false})}), CFG);
   // 달별 색 비율
   const mon = new Map();
   cs.forEach((c, i) => { if (c === '-') return; const k = x[i].slice(0, 7); if (!mon.has(k)) mon.set(k, {g: 0, n: 0, y: 0}); mon.get(k)[c]++; });
