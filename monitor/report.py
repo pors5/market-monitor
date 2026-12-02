@@ -356,7 +356,9 @@ def macro_table(ctx):
         try:
             s = ctx.level(n)
         except KeyError:
-            rows.append({"name": ctx.label(n), "value": "데이터 없음", "chg": "", "date": ""})
+            # 회사채·하이일드 스프레드는 FRED 에만 있어 서버에선 FRED_API_KEY 가 있어야 받힌다
+            rows.append({"name": ctx.label(n), "value": "FRED 키 필요" if n in ("BAA10Y", "BAMLH0A0HYM2") else "자료 없음",
+                         "chg": "", "date": ""})
             continue
         prev = s.loc[:s.index[-1] - pd.Timedelta(days=30)]
         if n in ctx.diff_series:

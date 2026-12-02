@@ -123,6 +123,9 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 .legend i{flex:0 0 10px;width:10px;height:10px;margin-top:4px;border-radius:50%;display:inline-block}  /* 글이 줄바뀜돼도 동그라미가 눌리지 않게 */
 .tbl.fit table{min-width:0}
 .tbl.fit td{font-size:12px}
+.tbl.fit th{white-space:nowrap;font-size:12px}
+.tbl.fit td.r{white-space:nowrap}
+#macro td.r{white-space:nowrap}
 .ch{font-size:15px;margin:14px 0 6px}
 .card.near{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn) inset}
 .crow{width:100%;font-size:12.5px;margin-top:6px;border-collapse:collapse}
@@ -946,8 +949,8 @@ function btTables(t){
     const base = t === 'QLD' ? 'QQQ' : 'SPY', x = B.reserve[base];
     if (!x) return '';
     return `<h3 style="font-size:15px;margin:14px 0 4px">대기자금 20%를 어떻게 쓸까 (${base} 기준, ${x.from}~, 실제 ETF 가격)</h3>
-      <p class="note">80%는 늘 ${base}에 투자, 20%가 대기자금. 사지 않은 돈은 ${B.rate} 이자. '5년 구간'은 한 달씩 옮기며 자른 5년 구간 중 이긴 비율.</p>
-      <div class="tbl fit"><table><tr><th>방식</th><th class="r">연복리</th><th class="r">최대<br>낙폭</th><th class="r">샤프</th><th class="r">현금 보관<br>이긴 비율</th><th class="r">바로 투자<br>이긴 비율</th></tr>
+      <p class="note">80%는 늘 ${base}에 투자, 20%가 대기자금. 사지 않은 돈은 ${B.rate} 이자. 연수익 = 연복리, 낙폭 = 최대 낙폭, 샤프 = 위험 대비 수익, '현금 승률'·'투자 승률' = 한 달씩 옮기며 자른 5년 구간 중 '현금 보관'·'바로 투자'보다 많이 남긴 비율.</p>
+      <div class="tbl fit"><table><tr><th>방식</th><th class="r">연수익</th><th class="r">낙폭</th><th class="r">샤프</th><th class="r">현금 승률</th><th class="r">투자 승률</th></tr>
       ${x.rows.map(r => btRow(r, ['win_keep', 'win_all'])).join('')}</table></div>
       <div class="stat">새 판정(상승 국면에만 2배)이 수익·샤프 모두 가장 높고, 최대 낙폭은 바로 투자보다 작았습니다. 내 하락 단계 규칙은 그냥 바로 투자한 것보다 수익이 낮았습니다(하락장에서 2배를 사면 더 빠지는 경우가 많음).
       <br><span class="note">긴 자료(S&P500 1989~)에서도 같은 순서: 새 방식 연 12.2% · 바로 투자 11.3% · 하락 단계 규칙 10.5% · 현금 보관 9.9%. 샤프(위험 대비 수익)는 새 방식 0.56, 나머지 0.50~0.51.</span></div>`;
@@ -955,8 +958,8 @@ function btTables(t){
   const x = B.defense[t];
   if (!x) return '';
   return `<h3 style="font-size:15px;margin:14px 0 4px">방어 구간에 피했다면 (${t}, ${x.from}~, 실제 ETF 가격)</h3>
-    <p class="note">방어 구간은 전체 날의 ${x.days}%. 피한 동안은 ${B.rate} 이자. '5년 구간'은 계속 보유를 이긴 비율.</p>
-    <div class="tbl fit"><table><tr><th>방식</th><th class="r">연복리</th><th class="r">최대<br>낙폭</th><th class="r">샤프</th><th class="r">5년 구간<br>이긴 비율</th></tr>
+    <p class="note">방어 구간은 전체 날의 ${x.days}%. 피한 동안은 ${B.rate} 이자. 연수익 = 연복리, 낙폭 = 최대 낙폭, 샤프 = 위험 대비 수익, 5년 승률 = 한 달씩 옮기며 자른 5년 구간 중 계속 보유보다 많이 남긴 비율.</p>
+    <div class="tbl fit"><table><tr><th>방식</th><th class="r">연수익</th><th class="r">낙폭</th><th class="r">샤프</th><th class="r">5년 승률</th></tr>
     ${x.rows.map(r => btRow(r, ['win'])).join('')}</table></div>
     <div class="stat">방어 구간은 <b>보험</b>에 가깝습니다. 큰 하락장(2000~2002, 2008)에서 손실을 줄여 전체 기간 결과는 좋아질 수 있지만, 큰 하락이 없는 5년 구간에선 비용만 듭니다(이긴 비율이 50% 아래인 이유). SCHD처럼 상장 뒤 큰 하락장이 없었던 상품에선 비용만 들었습니다.
     <br><span class="note">긴 자료: S&P500(1989~) 계속 보유 연 11.3%·최대 낙폭 −55% vs 방어 규칙 12.5%·−34%, 나스닥100(1987~) 15.0%·−83% vs 15.9%·−71%. 방어 조건은 2026-12에 '물가·금리 나쁨'에서 '실업률 상승 신호'로 바꿨습니다(같은 검증에서 더 나았음).</span></div>`;

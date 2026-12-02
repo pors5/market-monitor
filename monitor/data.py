@@ -92,10 +92,14 @@ def fetch_yahoo(tickers: dict[str, str], start: str) -> pd.DataFrame:
     return df.dropna(how="all")
 
 
-# FRED 가 막혔을 때 쓰는 공식 대체 출처 (키 불필요)
-#   미국 재무부 일간 국채금리: DGS10, DGS2  /  미국 노동통계국(BLS): CPI, PPI, 실업률 (계절조정, FRED 와 같은 값)
-TREASURY_COL = {"DGS10": "10 Yr", "DGS2": "2 Yr", "DGS3MO": "3 Mo"}
+# FRED 가 막혔을 때 쓰는 대체 출처 (키 불필요). GitHub 서버에서는 FRED 가 자주 막힌다.
+#   국채 금리: 야후 금리 지수 (^TNX 10년, 2YY=F 2년, ^IRX 3개월 — FRED 와 0.01~0.1%p 안쪽, ^IRX 는 할인율이라 환산)
+#   실효 기준금리: 뉴욕 연은 공개 API (EFFR = FRED DFF 와 같은 값)
+#   CPI·PPI·실업률: 미국 노동통계국(BLS) API v1 (계절조정, FRED 와 같은 값, 10년씩 나눠 받음)
+#   회사채·하이일드 스프레드(BAA10Y, BAMLH0A0HYM2)는 FRED 에만 있어 FRED_API_KEY 가 있어야 서버에서 받힌다
+YAHOO_YIELD = {"DGS10": "^TNX", "DGS2": "2YY=F", "DGS3MO": "^IRX"}
 BLS_ID = {"CPIAUCSL": "CUSR0000SA0", "PPIFIS": "WPSFD4", "UNRATE": "LNS14000000"}
+BLS_FROM = 1996  # 실업률 신호(15개월 필요)와 1999년부터의 과거 기록을 위해
 OFFICIAL_UA = {"User-Agent": "market-monitor personal dashboard"}
 _memo: dict = {}
 _lock = threading.Lock()  # FRED 계열을 동시에 받으므로 대체 출처는 한 번만 받게
@@ -114,30 +118,39 @@ def _fred_csv(series_id: str) -> pd.Series:
     return pd.read_csv(io.StringIO(raw), index_col=0, parse_dates=True).iloc[:, 0]
 
 
-def _treasury(series_id: str) -> pd.Series:
-    """재무부 CSV 는 연도별이라, 캐시에 있으면 마지막 해부터, 없으면 최근 11년을 받는다."""
-    with _lock:
-        if "treasury" not in _memo:
-            _memo["treasury"] = _treasury_all()
-    return _memo["treasury"][TREASURY_COL[series_id]]
+def _yahoo_yield(series_id: str) -> pd.Series:
+    """야후 금리 지수. ^IRX(13주 국채 할인율)는 FRED DGS3MO 와 같은 '채권 환산 수익률'로 바꾼다."""
+    import yfinance as yf
+
+    sym = YAHOO_YIELD[series_id]
+    df = yf.download(sym, start="1990-01-01", progress=False, threads=False, auto_adjust=False)
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    s = df["Close"].dropna()
+    s.index = pd.to_datetime(s.index).tz_localize(None)
+    if series_id == "DGS3MO":
+        d = s / 100
+        s = 365 * d / (360 - 91 * d) * 100
+    return s
 
 
-def _treasury_all() -> pd.DataFrame:
-    old = _read_cache("fred_DGS10")
+def _nyfed_effr() -> pd.Series:
+    """뉴욕 연은 실효 연방기금금리(EFFR). 몇 년씩 나눠 받는다."""
     this = pd.Timestamp.now().year
-    first = old.index[-1].year if old is not None and not old.empty else this - 10
-    parts = []
-    for y in range(first, this + 1):
-        url = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/"
-               f"{y}/all?type=daily_treasury_yield_curve&field_tdr_date_value={y}&page&_format=csv")
-        req = urllib.request.Request(url, headers=OFFICIAL_UA)
-        with urllib.request.urlopen(req, timeout=30) as r:
-            parts.append(pd.read_csv(io.StringIO(r.read().decode()), index_col=0, parse_dates=True))
-    return pd.concat(parts).sort_index()
+    old = _read_cache("fred_DFF")
+    first = max(2000, old.index[-1].year) if old is not None and not old.empty else 2000
+    out = {}
+    for y0 in range(first, this + 1, 5):
+        url = ("https://markets.newyorkfed.org/api/rates/unsecured/effr/search.json?"
+               f"startDate={y0}-01-01&endDate={min(y0 + 4, this)}-12-31")
+        js = json.loads(_get(url, timeout=30, tries=2))
+        for r in js.get("refRates", []):
+            out[pd.Timestamp(r["effectiveDate"])] = r["percentRate"]
+    return pd.Series(out).sort_index()
 
 
 def _bls(series_id: str) -> pd.Series:
-    """BLS 공개 API v1 (키 없음, 최근 약 3년). 세 계열을 한 번에 받는다."""
+    """BLS 공개 API v1 (키 없음). 세 계열을 한 번에 받는다."""
     with _lock:
         if "bls" not in _memo:
             _memo["bls"] = _bls_all()
@@ -145,29 +158,38 @@ def _bls(series_id: str) -> pd.Series:
 
 
 def _bls_all() -> dict:
-    body = json.dumps({"seriesid": list(BLS_ID.values())}).encode()
-    req = urllib.request.Request("https://api.bls.gov/publicAPI/v1/timeseries/data/", data=body,
-                                 headers=OFFICIAL_UA | {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        js = json.loads(r.read().decode())
-    if js.get("status") != "REQUEST_SUCCEEDED":
-        raise ValueError(f"BLS: {js.get('message')}")
-    out = {}
-    for s in js["Results"]["series"]:
-        out[s["seriesID"]] = pd.Series({pd.Timestamp(f"{d['year']}-{d['period'][1:]}-01"): d["value"]
-                                        for d in s["data"] if d["period"].startswith("M") and d["period"] != "M13"})
-    return out
+    """캐시에 1996년부터의 기록이 없으면 10년씩 나눠 전부, 있으면 최근 3년만 받는다 (v1 은 한 번에 10년까지)."""
+    this = pd.Timestamp.now().year
+    old = _read_cache("fred_UNRATE")
+    have_long = old is not None and not old.empty and old.index[0].year <= BLS_FROM
+    windows = [(this - 2, this)] if have_long else [(y, min(y + 9, this)) for y in range(BLS_FROM, this + 1, 10)]
+    out: dict = {}
+    for y0, y1 in windows:
+        body = json.dumps({"seriesid": list(BLS_ID.values()), "startyear": str(y0), "endyear": str(y1)}).encode()
+        req = urllib.request.Request("https://api.bls.gov/publicAPI/v1/timeseries/data/", data=body,
+                                     headers=OFFICIAL_UA | {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            js = json.loads(r.read().decode())
+        if js.get("status") != "REQUEST_SUCCEEDED":
+            raise ValueError(f"BLS: {js.get('message')}")
+        for s in js["Results"]["series"]:
+            part = pd.Series({pd.Timestamp(f"{d['year']}-{d['period'][1:]}-01"): d["value"]
+                              for d in s["data"] if d["period"].startswith("M") and d["period"] != "M13"})
+            out[s["seriesID"]] = pd.concat([out.get(s["seriesID"], pd.Series(dtype=object)), part])
+    return {k: v[~v.index.duplicated(keep="last")].sort_index() for k, v in out.items()}
 
 
 def fetch_fred(series_id: str) -> pd.DataFrame:
-    """순서: FRED 공식 API(FRED_API_KEY 있을 때) → FRED CSV → 재무부·BLS 대체 출처."""
+    """순서: FRED 공식 API(FRED_API_KEY 있을 때) → FRED CSV → 야후 금리·뉴욕 연은·BLS 대체 출처."""
     tried = []
     sources = []
     if os.environ.get("FRED_API_KEY"):
         sources.append(("FRED API", lambda: _fred_api(series_id, os.environ["FRED_API_KEY"])))
     sources.append(("FRED CSV", lambda: _fred_csv(series_id)))
-    if series_id in TREASURY_COL:
-        sources.append(("재무부", lambda: _treasury(series_id)))
+    if series_id in YAHOO_YIELD:
+        sources.append(("야후 금리", lambda: _yahoo_yield(series_id)))
+    if series_id == "DFF":
+        sources.append(("뉴욕 연은", _nyfed_effr))
     if series_id in BLS_ID:
         sources.append(("BLS", lambda: _bls(series_id)))
     for name, fn in sources:

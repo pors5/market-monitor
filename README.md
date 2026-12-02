@@ -25,7 +25,8 @@ SPY·QQQ·TLT·SCHD·QLD·SSO와 거시지표를 하루 2번 모아, 상관관�
 2. 텔레그램에서 @BotFather로 봇을 만들어 토큰을 받고, 봇에게 아무 메시지를 보낸 뒤
    `https://api.telegram.org/bot<토큰>/getUpdates`에서 `chat.id`를 확인한다
 3. 저장소 Settings → Secrets and variables → Actions에 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` 등록
-   - 선택: `OANOR_API_KEY` (CNN 공포탐욕지수), `FRED_API_KEY` (기준금리·하이일드 스프레드)
+   - 선택: `OANOR_API_KEY` (CNN 공포탐욕지수), `FRED_API_KEY` (회사채·하이일드 스프레드. 없으면 이 둘만 'FRED 키 필요')
+   - GitHub 서버에서는 FRED가 자주 막혀서 대체 출처를 쓴다: 국채 금리는 야후 금리 지수(^TNX·2YY=F·^IRX), 기준금리는 뉴욕 연은 API, CPI·PPI·실업률은 BLS API(처음엔 1996년부터 10년씩 나눠 받고 이후엔 최근 3년만). 모두 키가 필요 없다
 4. Actions 탭에서 `update` 워크플로를 한 번 수동 실행 → `gh-pages` 브랜치가 생긴다
 5. Settings → Pages에서 Source를 `gh-pages` 브랜치로 지정
 6. 이후 한국 시각 06:30·22:45쯤 자동 실행. 오늘의 판단 색이 바뀌면(예: SSO 2배 쉬는 구간 → 2배 보유 구간) 바뀐 이유와 함께, CPI·PPI·실업률 발표가 있으면 텔레그램으로 알림

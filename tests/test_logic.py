@@ -346,3 +346,16 @@ def test_gauge_cards_show_flip_price_and_defense_conditions():
     d = I.defense_gauge(ctx, {"title": "방어", "tickers": ["SPY"]})
     assert d["value"] == "방어 구간 없음" and d["rows"][0][0] == "실업률 상승 신호"
 
+
+
+def test_fallback_sources_are_used_when_fred_is_blocked(monkeypatch, tmp_path):
+    from monitor import data
+    monkeypatch.setattr(data, "CACHE", tmp_path)
+    monkeypatch.setattr(data, "_memo", {})
+    monkeypatch.setattr(data, "_fred_csv", lambda sid: (_ for _ in ()).throw(TimeoutError("막힘")))
+    monkeypatch.setattr(data, "_yahoo_yield", lambda sid: pd.Series([4.0, 4.1], index=pd.to_datetime(["2026-01-02", "2026-01-05"])))
+    monkeypatch.setattr(data, "_nyfed_effr", lambda: pd.Series([3.9], index=pd.to_datetime(["2026-01-05"])))
+    assert data.fetch_fred("DGS10").iloc[-1, 0] == 4.1
+    assert data.fetch_fred("DFF").iloc[-1, 0] == 3.9
+    with pytest.raises(RuntimeError):
+        data.fetch_fred("BAA10Y")                      # FRED 에만 있는 계열
