@@ -208,7 +208,7 @@ details.card.fold[open] > summary{margin-bottom:6px}
 <section id="s-ratio"><h2>비율 차트 (상대강도)</h2><p class="sub">두 상품 가격을 나눈 값. 오르면 앞쪽이 더 강하다는 뜻. 점선은 200일 평균. '과거엔'은 지금과 같은 흐름이었던 날 뒤 3개월 결과입니다.</p><div class="ctrl" id="ratio-period"></div><div id="ratios"></div><div id="overlays"></div></section>
 
 <section id="s-overlay">
-  <h2>겹쳐보기</h2><p class="sub">기간 시작을 0%로 맞춘 누적 수익률 (배당 재투자). 범례를 누르면 켜고 끕니다.</p>
+  <h2>겹쳐보기</h2><p class="sub">기간 시작을 0%로 맞춘 누적 수익률 (배당·분배금을 받은 날 다시 투자, 배당세 떼기 전). 범례를 누르면 켜고 끕니다.</p>
   <div class="ctrl" id="ov-period"></div>
   <div class="ctrl" id="ov-cur"></div>
   <div class="chart" id="ov"></div>
@@ -916,20 +916,22 @@ function mixLabel(g, n, y){
 function drawHist(){
   const V = D.judge && D.judge.vhist;
   if (!V) return;
-  buttons(document.getElementById('vh-t'), Object.keys(V.prod).map(t => [t, t]), 't', VH, drawHist);
+  buttons(document.getElementById('vh-t'), Object.keys(V.prod).map(t => [t === 'CASH' ? '대기자금' : t, t]), 't', VH, drawHist);
   buttons(document.getElementById('vh-p'), [['1Y', '1Y'], ['3Y', '3Y'], ['10Y', '10Y'], ['전체', 'ALL']], 'p', VH, drawHist);
   const P = V.prod[VH.t], code = P.code, dates = V.dates, n = dates.length;
   const yrs = {'1Y': 1, '3Y': 3, '10Y': 10}[VH.p];
   let st = 0;
   if (yrs){ const d = new Date(dates[n - 1]); d.setFullYear(d.getFullYear() - yrs); const k = d.toISOString().slice(0, 10); st = Math.max(0, dates.findIndex(x => x >= k)); }
   while (st < n && code[st] === '-') st++;
-  const px = new Map(D.overlay.dates.map((d, i) => [d, D.overlay.series[VH.t][i]]));
+  // 대기자금은 가격이 없으므로 판정을 정하는 SPY 가격을 그린다
+  const pt = VH.t === 'CASH' ? 'SPY' : VH.t, ps = D.overlay.series[pt] || [];
+  const px = new Map(D.overlay.dates.map((d, i) => [d, ps[i]]));
   const x = dates.slice(st), cs = code.slice(st).split('');
   const col = VCOL();
   const z = [cs.map(c => c === 'g' ? 1 : c === 'y' ? -1 : c === 'n' ? 0 : null)];
   const txt = [cs.map((c, i) => `${x[i]} ${VNAME[c] || '-'}${P.score ? ' (근거 점수 ' + (P.score[st + i] > 0 ? '+' : '') + P.score[st + i] + ')' : ''}`)];
   Plotly.react('vh-chart', [
-    {x, y: x.map(d => px.get(d) ?? null), type: 'scatter', mode: 'lines', name: VH.t, line: {width: 1.6, color: css('--text')}, hovertemplate: '%{y:.2f}<extra></extra>', yaxis: 'y'},
+    {x, y: x.map(d => px.get(d) ?? null), type: 'scatter', mode: 'lines', name: pt, line: {width: 1.6, color: css('--text')}, hovertemplate: '%{y:.2f}<extra></extra>', yaxis: 'y'},
     {x, y: ['판정'], z, text: txt, type: 'heatmap', zmin: -1, zmax: 1, showscale: false, yaxis: 'y2', hovertemplate: '%{text}<extra></extra>',
      colorscale: [[0, col.y], [0.333, col.y], [0.334, col.n], [0.666, col.n], [0.667, col.g], [1, col.g]]}],
     // 날짜 축은 색 띠 아래에 (가격 칸에 붙이면 날짜 글자가 색 띠와 겹침)
@@ -947,7 +949,7 @@ function drawHist(){
   // 이번 달·최근 석 달 요약
   // 판단 문구는 통째로 줄바꿈되게 (글자 하나만 다음 줄로 넘어가지 않게)
   const last = ks.slice(-3).map(k => { const q = pct(k); return `${k}: 초록 ${q.g.toFixed(0)}% · 회색 ${q.n.toFixed(0)}% · 노랑 ${q.y.toFixed(0)}% <b style="white-space:nowrap">→ ${mixLabel(q.g, q.n, q.y)}</b>`; });
-  document.getElementById('vh-now').innerHTML = `<div class="stat">${last.reverse().join('<br>')}<br><span class="note">한 색이 60% 넘으면 그 쪽 우세, 아니면 혼재. 이번 달은 아직 진행 중입니다.</span></div>`;
+  document.getElementById('vh-now').innerHTML = `<div class="stat">${last.reverse().join('<br>')}<br><span class="note">한 색이 60% 넘으면 그 쪽 우세, 아니면 혼재. 이번 달은 아직 진행 중입니다.${VH.t === 'CASH' ? '<br>대기자금은 가격이 없어 아래 그림의 선은 판정을 정하는 SPY입니다. 초록 = 2배(SSO)로 운용, 노랑 = 현금 보관.' : ''}</span></div>`;
   // 색별 성적, 바뀌는 빈도, 적립식 비교
   const S = P.stats, row = k => { const s = S[k].s; return `<tr><td><span class="vb ${k === 'g' ? 'buy' : k === 'y' ? 'caution' : 'hold'}">${VNAME[k]}</span></td><td class="r">${S[k].share}%</td>
     <td class="r">${s && s['63'] ? sgn(s['63'].mean) + '% · ' + s['63'].win + '%' : '-'}</td><td class="r">${s && s['252'] ? sgn(s['252'].mean) + '% · ' + s['252'].win + '%' : '-'}</td><td class="r">${s && s.worst ? s.worst.med + '%' : '-'}</td></tr>`; };
