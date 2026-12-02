@@ -130,6 +130,13 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 .crow tr.sub2 td{color:var(--muted);font-size:11.5px;padding:0 2px 4px;border-bottom:1px solid var(--line)}
 details.card.fold > summary{font-size:13px;color:var(--text2);cursor:pointer}
 details.card.fold[open] > summary{margin-bottom:6px}
+#lw-help{margin-top:8px;font-size:12px;color:var(--text2)}
+.lwh-t{font-size:12px;font-weight:700;color:var(--text2);margin-top:4px}
+.lwh{margin:4px 0 6px;padding-left:16px;line-height:1.55}
+.lwh li{margin:3px 0}
+.lwh b{color:var(--text)}
+.lwh .chip{font-size:10px;padding:0 6px;margin:0 2px 0 0}
+#lw-help summary{font-size:12px;color:var(--muted);margin-top:4px}
 </style>
 </head>
 <body>
@@ -233,6 +240,7 @@ details.card.fold[open] > summary{margin-bottom:6px}
   <div class="ctrl" id="lw-pane"></div>
   <div class="lw-wrap" id="lw-wrap"><div id="lw"></div><div class="lw-legend" id="lw-legend"></div></div>
   <p class="note" id="lw-note"></p>
+  <div id="lw-help"></div>
 </section>
 <section>
   <h2>오늘 켜진 신호</h2><p class="sub">이 상품에 지금 켜져 있는 조건과, 과거에 같은 조건이 켜진 뒤의 결과입니다. 괄호 안은 아무 날이나 샀을 때(평소)입니다.</p>
@@ -725,16 +733,46 @@ function drawLW(){
   legend(n - 1);
   const notes = [];
   if (CH.tf === 'D') notes.push('일봉은 최근 5년, 주봉·월봉은 상장 이후 전체.');
-  if (CH.guide && g) notes.push(CH.tf === 'D' ? '파란 선: 200일선, 초록·노랑 점선: ±2% 띠 (위 점선을 넘으면 상승 국면, 아래 점선을 깨면 하락 국면).'
-    : CH.tf === 'M' ? '파란 선: 10개월선 (월말 종가가 이 아래 + 실업률 신호 켜짐이면 방어 구간).' : '파란 선: 40주선 (200일선과 비슷, 참고).');
   if (CH.guide && !g && ['SSO', 'QLD'].includes(TA.t)) notes.push(`2배 상품 판정은 기초지수(${TA.t === 'SSO' ? 'SPY' : 'QQQ'})의 200일선으로 정하므로 판정선은 그 차트에서 보세요. 아래 '200일선 대비' 칸은 기초지수 기준입니다.`);
-  if (CH.vm) notes.push('판정 신호: ▲ 상승 국면 시작, ▼ 하락 국면 시작, ■ 방어 구간 켜짐·해제.');
-  if (CH.ta && ov) notes.push('분석선: 주황 실선 추세선(패턴), 회색 점선 회귀 채널, 가로선 지지(초록)·저항(빨강).');
-  if (CH.marks) notes.push('기타 신호: ▲RSI<30, ●공포, ●과열, ■ −10/−20/−30% 하락 단계, GC/DC 골든·데드크로스.');
-  notes.push('아래 칸 ★는 판정에 쓰는 지표(실업률 신호 0.5, 주식·채권 상관 −0.3·0, 200일선 대비 ±2%가 기준선).');
   document.getElementById('lw-note').textContent = notes.join(' ');
+  // 지금 차트에 보이는 것의 설명 (나머지는 접어 둠)
+  const shown = [];
+  if (CH.guide && g) shown.push('guide' + CH.tf);
+  if (CH.vm) shown.push('vm');
+  shown.push('volume');
+  on.forEach(([k]) => shown.push(k));
+  if (Object.keys(maVals).length) shown.push('ma');
+  if (CH.ta && ov) shown.push('ta');
+  if (CH.marks) shown.push('marks');
+  const item = k => { const h = LWHELP[k]; return h ? `<li><b>${h[0]}</b>${h[2] ? ' <span class="chip p">판정에 씀</span>' : ''} ${h[1]}</li>` : ''; };
+  const rest = Object.keys(LWHELP).filter(k => !shown.includes(k) && !(k.startsWith('guide') && k !== 'guide' + CH.tf));
+  document.getElementById('lw-help').innerHTML = `<div class="lwh-t">지금 보이는 것</div><ul class="lwh">${shown.map(item).join('')}</ul>
+    <details><summary>다른 보조지표 설명</summary><ul class="lwh">${rest.map(item).join('')}</ul></details>`;
   lwChart = chart;
 }
+// 차트 아래 설명: [이름, 무엇이고 어떻게 읽나, 판정에 쓰는지]
+const LWHELP = {
+  guideD: ['판정선 (200일선 ±2% 띠)', '파란 선은 최근 200거래일 평균 가격, 초록·노랑 점선은 그보다 2% 위·아래. 가격이 위 점선을 넘으면 상승 국면, 아래 점선을 깨면 하락 국면(그 사이에선 그대로). 상승 국면이면 2배 보유·대기자금 2배 운용, 하락 국면이면 2배 쉬고 대기자금 현금.', true],
+  guideM: ['판정선 (10개월선)', '최근 10개월 월말 가격의 평균. 월말 종가가 이 선 아래이면서 실업률 신호가 켜지면 그 상품은 방어 구간.', true],
+  guideW: ['40주선', '최근 40주 평균(200일선과 비슷한 기간). 주봉에서 큰 흐름을 보는 참고선.', false],
+  vm: ['판정 신호', '▲ 상승 국면 시작, ▼ 하락 국면 시작, ■ 방어 구간 켜짐·해제. 과거에 판정이 언제 바뀌었고 그 뒤 어떻게 됐는지 보는 표시.', true],
+  volume: ['거래량', '가격 칸 아래 막대. 그 봉 동안 거래된 주식 수(빨강 오른 날, 파랑 내린 날). 크게 움직일 때 거래량이 많으면 그 움직임에 힘이 실렸다고 흔히 봄.', false],
+  sahm: ['실업률 신호', '실업률 3개월 평균이 지난 1년 최저보다 얼마나 올랐나(삼의 법칙). 0.5 이상이면 경기 침체 신호 → 10개월선 아래인 주식은 방어 구간. 한 달에 한 번 바뀌어 계단 모양.', true],
+  sbc: ['주식·채권 상관', '최근 60일 SPY와 TLT가 같이(+) 움직였나 반대로(−) 움직였나. −0.3 아래면 주식이 빠질 때 TLT가 막아 줌(TLT 초록), 0 위면 같이 빠짐(방어는 현금).', true],
+  vol: ['변동성', '최근 20일 하루 등락폭을 1년으로 환산(%). 20 아래면 잔잔, 35 위면 요동. 2배 상품은 요동칠수록 오르내림만으로 손실이 쌓임.', false],
+  d200: ['200일선 대비', '가격이 200일선보다 몇 % 위·아래인지. +2 위로 가면 상승 국면, −2 아래로 가면 하락 국면(판정선을 숫자로 본 것). 2배 차트에선 기초지수 기준.', true],
+  dd: ['고점 대비', '최고가에서 몇 % 내려왔나. −10/−20/−30 선은 내 하락 단계 규칙의 기준(새 판정엔 안 씀).', false],
+  fg: ['공포탐욕', 'CNN 공포탐욕지수(0~100). 25 미만 극단적 공포, 75 초과 극단적 탐욕. 공포 뒤 1년 성과가 좋았던 편이지만 이걸로 사는 시점을 바꾸면 손해라 판정엔 안 씀.', false],
+  vix: ['VIX', 'S&P500 옵션으로 본 앞으로 한 달 예상 변동성. 30 넘으면 공포 국면. 공포탐욕과 비슷한 심리 지표.', false],
+  term: ['장단기 금리차', '10년 − 3개월 국채 금리. 0 아래(역전)는 경기 침체 예고로 알려졌지만 시점이 들쭉날쭉해 판정엔 안 씀.', false],
+  credit: ['신용 스프레드', 'BAA 회사채 금리 − 10년 국채 금리. 커질수록 기업이 돈 빌리기 어려움. 크게 벌어진 뒤엔 오히려 반등이 많았음.', false],
+  rsi: ['RSI (14)', '최근 14봉 동안 오른 폭과 내린 폭의 비율(0~100). 70 이상 과매수, 30 이하 과매도로 흔히 봄. 우리 자료에선 단독으로 믿기 어려움.', false],
+  macd: ['MACD (12·26·9)', '선은 짧은(12) 평균과 긴(26) 평균의 차이, 막대는 그 선과 9봉 평균선의 차이. 막대가 0 위에서 커지면 오르는 힘이 세지는 중.', false],
+  rel: ['SPY 대비 강도', '이 상품 가격 ÷ SPY 가격(처음 = 100). 오르면 SPY보다 강했다는 뜻.', false],
+  ma: ['이동평균 (20·60·120)', '최근 20·60·120봉의 평균 가격. 가격이 선 위면 그 기간에 산 사람들이 평균적으로 이익 중.', false],
+  ta: ['분석선', '고점끼리·저점끼리 이은 추세선(채널·쐐기·삼각형), 회귀 채널(점선), 가까운 지지(초록)·저항(빨강, 숫자는 닿은 횟수). 교과서 해석과 과거 성적이 다른 경우가 많아 참고만.', false],
+  marks: ['기타 신호', '▲RSI 30 이하, ●극단적 공포, ●과열, ■ 고점 −10/−20/−30% 도달, GC·DC 골든·데드크로스(50일선이 200일선을 위·아래로 뚫음). 참고.', false],
+};
 
 // ---------- 값 상자 닫기: 차트 밖을 누르면 떠 있던 값이 사라지게
 document.addEventListener('pointerdown', e => {
