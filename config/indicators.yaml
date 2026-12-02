@@ -2,47 +2,39 @@
 # type 별로 쓰는 키는 monitor/indicators.py 의 같은 이름 함수 설명을 본다.
 
 cards:
-  - type: recession_watch
-    title: 실업률 상승 신호 (경기 침체)
+  # ---- 판정 계기판: 판정을 실제로 바꾸는 입력
+  - type: regime_gauge
+    title: ① SPY 국면 (200일선 ±2% 띠)
+    ticker: SPY
+    affects: [SPY 색, SSO 보유, 대기자금 운용]
+    extra: [SCHD]
 
-  - type: macro_env
-    title: 물가·금리 환경
+  - type: regime_gauge
+    title: ② QQQ 국면 (200일선 ±2% 띠)
+    ticker: QQQ
+    affects: [QQQ 색, QLD 보유]
 
-  - type: term_spread
-    title: 장단기 금리차 (10년−3개월)
+  - type: defense_gauge
+    title: ③ 경기 침체 경보 (방어 구간 조건)
+    tickers: [SPY, QQQ, SCHD]
 
-  - type: credit_spread
-    title: 회사채 신용 스프레드
-
-  - type: cpi_regime
-    title: 물가 국면
-    series: CPIAUCSL
-
-  - type: drawdown_stage
-    title: 하락 단계
-    tickers: [SPY, QQQ]
-
-  - type: rolling_corr
-    title: TLT 방어력 (SPY–TLT 60일 상관)
+  - type: hedge_gauge
+    title: ④ 채권 방어력 (SPY–TLT 60일 상관)
     a: SPY
     b: TLT
-    window: 60
-    # 상관이 이 값보다 크면 '방어 약함'
-    warn_above: 0.0
-    note: 플러스면 주식이 빠질 때 TLT가 같이 빠지는 국면
 
-  - type: leverage_efficiency
-    title: 레버리지 효율 (최근 1년)
-    pairs: [[QLD, QQQ], [SSO, SPY]]
-    window: 252
+  # ---- 시장 분위기: 참고 (판정에 안 씀)
+  - type: mood_card
+    title: ⑤ 심리 (공포탐욕 · VIX)
 
-  - type: zscore_composite
-    title: 공포 종합
-    window: 756   # 약 3년 기준 z점수
-    components:
-      - {series: VIX, sign: 1}
-      - {series: BAMLH0A0HYM2, sign: 1}
-      - {series: FEAR_GREED, sign: -1}
+  - type: econ_card
+    title: ⑥ 경기·금리 환경
+
+  - type: my_rules_card
+    title: ⑦ 내 규칙 (하락 단계 · 2배 효율)
+
+# 예전 카드(쓰려면 위에 다시 넣으면 됨): recession_watch, macro_env, term_spread, credit_spread, cpi_regime,
+#   drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite
 
 # 비율 차트 (앞 / 뒤). 오르면 앞쪽이 강하다는 뜻. 해석 문장은 monitor/signals.py 의 RATIO_MEANING
 ratios:

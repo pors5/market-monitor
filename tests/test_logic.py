@@ -332,3 +332,17 @@ def test_sahm_signal_fills_missing_month_and_sets_defense():
     assert f.defense.iloc[-1]                                  # 하락 + 실업률 신호 → 방어 구간
     assert not f.defense.iloc[400]                             # 오르는 중, 신호 없음
 
+
+def test_gauge_cards_show_flip_price_and_defense_conditions():
+    from monitor import indicators as I
+    days = pd.bdate_range("2019-01-01", periods=900)
+    px = pd.Series(np.r_[np.linspace(100, 160, 700), np.linspace(160, 140, 200)], index=days)
+    months = pd.date_range("2018-01-01", periods=50, freq="MS")
+    un = pd.Series(4.0, index=months)
+    ctx = Ctx(prices=pd.DataFrame({"SPY": px}), fred={"UNRATE": un}, rules=RULES)
+    g = I.regime_gauge(ctx, {"title": "SPY", "ticker": "SPY", "affects": ["SSO"]})
+    assert g["tier"] == "판정" and g["value"] in ("상승 국면", "하락 국면") and g["affects"] == ["SSO"]
+    assert any("전환 가격" in r[0] for r in g["rows"])
+    d = I.defense_gauge(ctx, {"title": "방어", "tickers": ["SPY"]})
+    assert d["value"] == "방어 구간 없음" and d["rows"][0][0] == "실업률 상승 신호"
+

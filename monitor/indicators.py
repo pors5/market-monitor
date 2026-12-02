@@ -188,8 +188,166 @@ def credit_spread(ctx, cfg):
     return card(cfg["title"], f"{v:.2f}%p", status, tone, f"6개월 {chg:+.2f}%p · {c.index[-1]:%Y-%m-%d} 기준", c.iloc[-250:])
 
 
+
+# ---------- 판정 계기판 (판정을 실제로 바꾸는 입력) · 시장 분위기 (참고)
+# 카드에 더 붙는 키: tier(판정|참고|내 규칙), rows([이름, 값, 메모]), affects(바뀌면 달라지는 판정), near(곧 바뀔 수 있음), fold(접어 둠)
+NEAR = 0.02  # 전환 기준까지 2% 안이면 '곧 바뀔 수 있음'
+
+
+def _gauge(c: dict, tier: str, rows=None, affects=None, near=False, fold=False) -> dict:
+    return {**c, "tier": tier, "rows": rows or [], "affects": affects or [], "near": bool(near), "fold": fold}
+
+
+def _band(px: pd.Series) -> tuple[pd.Series, pd.Series]:
+    from .signals import band_state
+    return band_state(px), px.rolling(200).mean()
+
+
+def regime_gauge(ctx, cfg):
+    """200일선 ±2% 띠 국면. keys: ticker, affects(목록), extra(같이 보여 줄 상품 목록)"""
+    t = cfg["ticker"]
+    px = ctx.level(t)
+    st, ma = _band(px)
+    up = bool(st.iloc[-1])
+    chg = st.ne(st.shift()).cumsum()
+    since = st.index[chg == chg.iloc[-1]][0]
+    trig = ma.iloc[-1] * (0.98 if up else 1.02)
+    dist = trig / px.iloc[-1] - 1
+    rows = [["200일선 대비", f"{(px.iloc[-1] / ma.iloc[-1] - 1) * 100:+.1f}%", f"200일선 {ma.iloc[-1]:,.2f}"],
+            ["하락 전환 가격" if up else "상승 전환 가격", f"{trig:,.2f}", f"지금 {px.iloc[-1]:,.2f}에서 {dist * 100:+.1f}%"]]
+    for x in cfg.get("extra", []):
+        if ctx.has(x):
+            sx, mx = _band(ctx.level(x))
+            rows.append([f"{x} 국면", "상승" if sx.iloc[-1] else "하락", f"200일선 대비 {(ctx.level(x).iloc[-1] / mx.iloc[-1] - 1) * 100:+.1f}% · {x} 색을 정함"])
+    c = card(cfg["title"], "상승 국면" if up else "하락 국면", f"{since:%Y-%m-%d}부터", "ok" if up else "warn",
+             "가격이 200일선보다 2% 넘게 위로 가면 상승, 2% 넘게 아래로 가면 하락으로 바뀝니다. 그 사이에선 앞 상태 유지.",
+             (px / ma - 1).iloc[-250:] * 100)
+    return _gauge(c, "판정", rows, cfg.get("affects", []), abs(dist) < NEAR)
+
+
+def _m10_now(px: pd.Series):
+    """지난달 말 기준 10개월선 위인지, 그리고 지금 가격으로 이번 달을 마치면 어떤지."""
+    me = px.resample("ME").last()
+    if me.index[-1] > px.index[-1]:  # 이번 달은 아직 안 끝남
+        done = me.iloc[:-1]
+    else:
+        done = me
+    ma_done = done.rolling(10).mean().iloc[-1]
+    last_up = bool(done.iloc[-1] > ma_done)
+    proj_ma = (done.iloc[-9:].sum() + px.iloc[-1]) / 10
+    return last_up, px.iloc[-1] / proj_ma - 1, done.index[-1]
+
+
+def defense_gauge(ctx, cfg):
+    """방어 구간 조건: 월말 10개월선 아래 + 실업률 상승 신호(삼의 법칙 0.5%p). keys: tickers"""
+    u = monthly(ctx.level("UNRATE"))
+    u3 = u.rolling(3).mean()
+    sahm = (u3 - u3.shift(1).rolling(12).min()).dropna()
+    sv = float(sahm.iloc[-1])
+    on = sv >= 0.5
+    rows = [["실업률 상승 신호", f"{sv:+.2f}%p", ("켜짐" if on else "꺼짐") + f" (0.5 이상이면 켜짐 · 실업률 {u.iloc[-1]:.1f}%, {u.index[-1]:%Y-%m})"]]
+    dfn, near = [], sv >= 0.3
+    for t in cfg.get("tickers", ["SPY", "QQQ", "SCHD"]):
+        if not ctx.has(t):
+            continue
+        last_up, dproj, d = _m10_now(ctx.level(t))
+        rows.append([f"{t} 월말 10개월선", "위" if last_up else "아래",
+                     f"{d:%m}월 말 기준 · 이번 달을 지금 가격으로 마치면 {'위' if dproj > 0 else '아래'} ({dproj * 100:+.1f}%)"])
+        if not last_up and on:
+            dfn.append(t)
+        near = near or abs(dproj) < NEAR
+    n_on = int(on) + int(any(r[1] == "아래" for r in rows[1:]))
+    value = "방어 구간: " + ", ".join(dfn) if dfn else "방어 구간 없음"
+    tone = "hot" if dfn else ("warn" if n_on else "ok")
+    c = card(cfg["title"], value, f"조건 {'둘 다' if dfn else ('하나' if n_on else '없음')} 켜짐", tone,
+             "두 조건이 같은 상품에 함께 켜지면 그 상품이 방어 구간이 됩니다.", sahm.iloc[-36:])
+    return _gauge(c, "판정", rows, ["SPY·QQQ·SCHD 방어 구간(노랑)"], near)
+
+
+def hedge_gauge(ctx, cfg):
+    """주식·채권 60일 상관. keys: a, b"""
+    a, b = cfg.get("a", "SPY"), cfg.get("b", "TLT")
+    df = pd.concat([ctx.level(a).pct_change(), ctx.level(b).pct_change()], axis=1, join="inner").dropna()
+    rc = df.iloc[:, 0].rolling(60).corr(df.iloc[:, 1]).dropna()
+    v = float(rc.iloc[-1])
+    st, tone = (("방어처로 적합", "ok") if v < -0.3 else ("방어처로 부적합", "warn") if v > 0 else ("방어 효과 애매", "na"))
+    rows = [["기준", "−0.3 / 0", "−0.3 미만 TLT 초록 · 0 초과 노랑 · 사이는 회색"],
+            ["방어 구간에 피할 곳", "TLT" if v < 0 else "현금", "상관이 0 미만이면 TLT, 아니면 현금"],
+            ["과거", "81% vs 12%", "주식이 3개월 −5% 넘게 빠질 때 TLT가 오른 비율: 상관 −0.3 미만일 때 vs +0.3 초과일 때"]]
+    near = min(abs(v + 0.3), abs(v)) < 0.1
+    c = card(cfg["title"], f"{v:+.2f}", st, tone, "최근 60일 동안 SPY와 TLT가 반대로(−) 움직였는지 같이(+) 움직였는지.", rc.iloc[-250:])
+    return _gauge(c, "판정", rows, ["TLT 색", "방어 구간에 피할 곳"], near)
+
+
+def mood_card(ctx, cfg):
+    """심리: 공포탐욕 + VIX + 공포 종합(z점수). 판정에 안 씀."""
+    rows = []
+    fg = ctx.level("FEAR_GREED").iloc[-1] if ctx.has("FEAR_GREED") else None
+    vix = ctx.level("VIX").iloc[-1] if ctx.has("VIX") else None
+    if fg is not None:
+        band = "극단적 공포" if fg < 25 else "공포" if fg < 45 else "중립" if fg <= 55 else "탐욕" if fg <= 75 else "극단적 탐욕"
+        rows.append(["공포탐욕지수", f"{fg:.0f}", band + " (25 미만 극단적 공포, 75 초과 극단적 탐욕)"])
+    if vix is not None:
+        rows.append(["VIX", f"{vix:.1f}", "30 넘으면 공포 국면"])
+    z = zscore_composite(ctx, {"title": "", "window": 756, "components": cfg.get("components", [
+        {"series": "VIX", "sign": 1}, {"series": "BAMLH0A0HYM2", "sign": 1}, {"series": "FEAR_GREED", "sign": -1}])})
+    rows.append(["공포 종합 (3년 대비 z점수)", z["value"], "+1 이상 공포, −1 이하 탐욕"])
+    fear = (fg is not None and fg < 25) or (vix is not None and vix > 30)
+    greed = fg is not None and fg > 75
+    st, tone = ("극단적 공포", "hot") if fear else ("과열", "warn") if greed else ("보통", "ok")
+    c = card(cfg["title"], st, "", tone, "", z["spark"])
+    return _gauge(c, "참고", rows)
+
+
+def econ_card(ctx, cfg):
+    """경기·금리 환경: 물가·10년 금리·물가금리 점수·장단기 금리차·신용 스프레드. 판정에 안 씀."""
+    rows = []
+    if ctx.has("CPIAUCSL"):
+        cpi = monthly(ctx.level("CPIAUCSL"))
+        yoy = (cpi / cpi.shift(12) - 1) * 100
+        rows.append(["물가 (1년 상승률)", f"{yoy.iloc[-1]:.1f}%", f"6개월 전 {yoy.iloc[-7]:.1f}% · {cpi.index[-1]:%Y-%m}"])
+    if ctx.has("DGS10"):
+        y = ctx.level("DGS10")
+        chg = y.iloc[-1] - y.loc[:y.index[-1] - pd.DateOffset(months=6)].iloc[-1]
+        rows.append(["10년 금리", f"{y.iloc[-1]:.2f}%", f"6개월 {chg:+.2f}%p"])
+    try:
+        m = macro_env(ctx, {"title": ""})
+        rows.append(["물가·금리 점수", m["value"], m["status"] + " (+1 금리 크게 하락 · −1 물가 4% 초과 또는 상승 중)"])
+    except KeyError:
+        pass
+    if ctx.has("DGS10") and ctx.has("DGS3MO"):
+        t = (ctx.level("DGS10") - ctx.level("DGS3MO")).dropna()
+        rows.append(["장단기 금리차 (10년−3개월)", f"{t.iloc[-1]:+.2f}%p", "역전" if t.iloc[-1] < 0 else ("지난 1년 안에 역전" if t.iloc[-252:].min() < 0 else "정상")])
+    if ctx.has("BAA10Y"):
+        c = ctx.level("BAA10Y")
+        chg = c.iloc[-1] - c.loc[:c.index[-1] - pd.DateOffset(months=6)].iloc[-1]
+        rows.append(["회사채 신용 스프레드", f"{c.iloc[-1]:.2f}%p", f"6개월 {chg:+.2f}%p (크게 벌어진 뒤엔 오히려 반등이 많았음)"])
+    else:
+        rows.append(["회사채 신용 스프레드", "자료 없음", "FRED 키가 있으면 나옴"])
+    bad = [r for r in rows if r[0] == "물가·금리 점수" and r[1] == "-1"]
+    c = card(cfg["title"], "물가 부담" if bad else "부담 적음", "", "warn" if bad else "ok", "", None)
+    return _gauge(c, "참고", rows)
+
+
+def my_rules_card(ctx, cfg):
+    """내 규칙 상태: 하락 단계 + 레버리지 효율. 판정에 안 씀(접어 둠)."""
+    rows = []
+    for t in ("SPY", "QQQ"):
+        if ctx.has(t) and ctx.rules:
+            stt = rules_mod.episode_status(ctx.level(t), ctx.rules["tiers"])
+            rows.append([f"{t} 고점 대비", f"{stt['dd'] * 100:.1f}%", f"하락 단계 {len(stt['hits'])} · 대기자금 누적 {stt['deployed']}%"])
+    try:
+        le = leverage_efficiency(ctx, {"title": "", "pairs": [["SSO", "SPY"], ["QLD", "QQQ"]], "window": 252})
+        rows.append(["2배 상품 효율 (1년)", le["value"], le["detail"]])
+    except KeyError:
+        pass
+    c = card(cfg["title"], "참고용", "", "na", "새 판정에서는 쓰지 않습니다(바로 투자보다 수익이 낮았음).", None)
+    return _gauge(c, "내 규칙", rows, fold=True)
+
+
 TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite, macro_env,
-                                 recession_watch, term_spread, credit_spread]}
+                                 recession_watch, term_spread, credit_spread, regime_gauge, defense_gauge, hedge_gauge,
+                                 mood_card, econ_card, my_rules_card]}
 
 
 def compute_all(ctx, cards_cfg: list[dict]) -> list[dict]:

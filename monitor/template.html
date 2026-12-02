@@ -123,6 +123,13 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 .legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
 .tbl.fit table{min-width:0}
 .tbl.fit td{font-size:12px}
+.ch{font-size:15px;margin:14px 0 6px}
+.card.near{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn) inset}
+.crow{width:100%;font-size:12.5px;margin-top:6px;border-collapse:collapse}
+.crow td{padding:4px 2px 1px;border-bottom:none}
+.crow tr.sub2 td{color:var(--muted);font-size:11.5px;padding:0 2px 4px;border-bottom:1px solid var(--line)}
+details.card.fold > summary{font-size:13px;color:var(--text2);cursor:pointer}
+details.card.fold[open] > summary{margin-bottom:6px}
 </style>
 </head>
 <body>
@@ -164,12 +171,15 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
   <div id="vh-stat"></div>
 </section>
 
-<section id="s-cards"><h2>나만의 보조지표</h2><p class="sub">카드마다 '무엇을 보나'와 '지금 뜻'을 적었습니다. 아래 칩은 이 지표가 어느 상품 쪽으로 기우는지(▲ 늘림 쪽, ▼ 줄임 쪽)입니다.</p>
-  <div class="legend"><b>색 뜻 (지표 상태일 뿐, 사고팔라는 뜻 아님)</b>
-    <span><i style="background:var(--ok)"></i>● 초록: 보통·양호</span>
-    <span><i style="background:var(--warn)"></i>▲ 노랑: 평소와 다름, 주의</span>
-    <span><i style="background:var(--hot)"></i>◆ 빨강: 극단적</span>
-    <span><i style="background:var(--na)"></i>○ 회색: 자료 없음·중립</span></div><div class="cards" id="cards"></div></section>
+<section id="s-cards"><h2>나만의 보조지표</h2>
+  <p class="sub">위 <b>판정 계기판</b> 4개는 오늘의 판단을 실제로 바꾸는 입력입니다. 바뀌려면 얼마나 움직여야 하는지와 바뀌면 무엇이 달라지는지를 같이 보여 줍니다. 아래 <b>시장 분위기</b>는 참고(판정에 안 씀)입니다.</p>
+  <div class="legend"><b>색 뜻</b>
+    <span><i style="background:var(--ok)"></i>초록: 보유·운용 쪽, 문제 없음</span>
+    <span><i style="background:var(--warn)"></i>노랑: 주의 (하락 국면, 조건 하나 켜짐 등)</span>
+    <span><i style="background:var(--hot)"></i>빨강: 방어 구간 켜짐 · 극단적 상태</span>
+    <span><i style="background:var(--na)"></i>회색: 중립·자료 없음</span>
+    <span><span class="chip n">곧 바뀔 수 있음</span> 전환 기준까지 2% 안</span></div>
+  <div id="cards"></div></section>
 
 <section id="s-fg">
   <h2>공포탐욕지수</h2><p class="sub">0 극단적 공포 ~ 100 극단적 탐욕. CNN 값. 아래 범례의 '직접 계산'을 누르면 시장 데이터로 계산한 값을 겹쳐 봅니다.</p>
@@ -328,14 +338,34 @@ function tiltChips(gid, only){
   const on = Object.entries(g.tilt).filter(([t, v]) => v && (!only || only.includes(t)));
   return on.length ? on.map(([t, v]) => `<span class="chip ${v > 0 ? 'p' : 'n'}">${PNAME[t]} ${v > 0 ? '▲' : '▼'}</span>`).join('') : '<span class="chip">기울기 없음</span>';
 }
+const HELP2 = {
+  regime_gauge: '가격이 200일 이동평균보다 2% 넘게 위로 가면 상승 국면, 2% 넘게 아래로 가면 하락 국면으로 바뀝니다(사이에선 앞 상태 유지, 1년에 1~2번 바뀜). 상승 국면이면 2배 보유·대기자금 2배 운용, 하락 국면이면 2배는 쉬고 대기자금은 현금. 1배는 어느 쪽이든 보유합니다. 근거: S&P500(1989~)에서 2배를 이렇게 쓰면 연 15.9%(1배 11.3%), 2배를 늘 들고 있을 때 최대 낙폭 −88%를 피함.',
+  defense_gauge: '방어 구간은 두 조건이 <b>같은 상품에 함께</b> 켜질 때만입니다. ① 월말 종가가 10개월 평균 아래 ② 실업률 상승 신호(실업률 3개월 평균이 지난 1년 최저보다 0.5%p 넘게 오름 = 경기 침체 신호, 1970년 이후 침체 때마다 켜짐). 크게 잃는 하락장은 대부분 경기 침체와 함께 왔습니다. 근거: S&P500 최대 낙폭 −55%→−34%, 연 11.3%→12.5%.',
+  hedge_gauge: '최근 60일 동안 SPY와 TLT가 반대로 움직이면(−) 주식이 빠질 때 TLT가 막아 줍니다. 같이 움직이면(+, 2022년처럼) TLT도 같이 빠지므로 방어는 현금이 낫습니다.',
+  mood_card: '시장이 얼마나 겁먹었는지입니다. 판정에는 쓰지 않습니다(이걸로 사는 시점을 바꾸면 단순 적립을 못 이겼음). 극단적 공포일 때 겁먹고 팔지 않도록 보는 용도입니다. 과거 극단적 공포 뒤 1년 성과는 평소보다 좋았습니다.',
+  econ_card: '경기·금리 흐름을 한 번에 봅니다. 모두 판정에는 쓰지 않습니다. 물가·금리 점수는 이후 3개월 수익을 어느 정도 예측했지만 방어 조건으로는 실업률 신호가 더 나았고, 장단기 금리차는 근거가 없었고, 신용 스프레드는 크게 벌어진 뒤 오히려 반등이 많았습니다.',
+  my_rules_card: '직접 정한 하락 단계 규칙(고점 −10/−20/−30/−40%에서 대기자금 투입)과, 2배 상품이 1년 동안 기초지수×2만큼 벌었는지입니다. 새 판정에서는 쓰지 않습니다(바로 투자보다 수익이 낮았음).',
+};
+function cardHTML(c){
+  const h = HELP[c.type], h2 = HELP2[c.type];
+  const tierChip = c.tier ? `<span class="chip ${c.tier === '판정' ? 'p' : ''}">${c.tier === '판정' ? '판정에 씀' : c.tier}</span>` : '';
+  const near = c.near ? '<span class="chip n">곧 바뀔 수 있음</span>' : '';
+  const badge = `<span class="badge"><i style="background:${toneColor(c.tone)}"></i>${toneIcon[c.tone] || ''}${c.status ? ' ' + esc(c.status) : ''}</span>`;
+  const rows = (c.rows || []).length ? `<table class="crow">${c.rows.map(r => `<tr><td>${esc(r[0])}</td><td class="r"><b>${esc(r[1])}</b></td></tr>${r[2] ? `<tr class="sub2"><td colspan="2">${esc(r[2])}</td></tr>` : ''}`).join('')}</table>` : '';
+  const aff = (c.affects || []).length ? `<div class="m">바뀌면 달라지는 것: ${c.affects.map(a => `<span class="chip">${esc(a)}</span>`).join('')}</div>` : '';
+  const explain = h2 ? `<details class="m"><summary>무엇을 보나</summary>${h2}</details>`
+    : h ? `<div class="m"><b>무엇을 보나</b> ${h.what}</div><div class="m"><b>지금 뜻</b> ${h.read(c)}</div>${h.group ? `<div class="m">${tiltChips(h.group, h.only)}</div>` : ''}` : '';
+  const body = `<div class="t">${esc(c.title)} ${tierChip}${near}</div>
+    <div><span class="v">${esc(c.value)}</span>${badge}</div>
+    ${c.detail ? `<div class="d">${esc(c.detail)}</div>` : ''}${rows}${spark(c.spark)}${aff}${explain}`;
+  return c.fold ? `<details class="card fold"><summary>${esc(c.title)} · ${esc(c.value)}</summary>${body}</details>`
+    : `<div class="card ${c.near ? 'near' : ''}">${body}</div>`;
+}
 function drawCards(){
-  document.getElementById('cards').innerHTML = D.cards.map(c => {
-    const h = HELP[c.type];
-    return `<div class="card"><div class="t">${esc(c.title)}</div>
-      <div><span class="v">${esc(c.value)}</span>${c.status ? `<span class="badge"><i style="background:${toneColor(c.tone)}"></i>${toneIcon[c.tone]||''} ${esc(c.status)}</span>` : ''}</div>
-      <div class="d">${esc(c.detail)}</div>${spark(c.spark)}
-      ${h ? `<div class="m"><b>무엇을 보나</b> ${h.what}</div><div class="m"><b>지금 뜻</b> ${h.read(c)}</div>${h.group ? `<div class="m">${tiltChips(h.group, h.only)}</div>` : ''}` : ''}
-    </div>`; }).join('');
+  const top = D.cards.filter(c => c.tier === '판정'), rest = D.cards.filter(c => c.tier !== '판정');
+  document.getElementById('cards').innerHTML =
+    (top.length ? `<h3 class="ch">판정 계기판 <span class="note">판정을 실제로 바꾸는 입력</span></h3><div class="cards">${top.map(cardHTML).join('')}</div>` : '') +
+    (rest.length ? `<h3 class="ch">시장 분위기 <span class="note">참고 · 판정에 안 씀</span></h3><div class="cards">${rest.map(cardHTML).join('')}</div>` : '');
 }
 
 // ---------- 공포탐욕지수
