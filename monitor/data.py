@@ -94,7 +94,7 @@ def fetch_yahoo(tickers: dict[str, str], start: str) -> pd.DataFrame:
 
 # FRED 가 막혔을 때 쓰는 공식 대체 출처 (키 불필요)
 #   미국 재무부 일간 국채금리: DGS10, DGS2  /  미국 노동통계국(BLS): CPI, PPI, 실업률 (계절조정, FRED 와 같은 값)
-TREASURY_COL = {"DGS10": "10 Yr", "DGS2": "2 Yr"}
+TREASURY_COL = {"DGS10": "10 Yr", "DGS2": "2 Yr", "DGS3MO": "3 Mo"}
 BLS_ID = {"CPIAUCSL": "CUSR0000SA0", "PPIFIS": "WPSFD4", "UNRATE": "LNS14000000"}
 OFFICIAL_UA = {"User-Agent": "market-monitor personal dashboard"}
 _memo: dict = {}

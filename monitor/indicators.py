@@ -157,7 +157,39 @@ def macro_env(ctx, cfg):
                 yoy.iloc[-36:])
 
 
-TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite, macro_env]}
+def recession_watch(ctx, cfg):
+    """실업률 상승 신호(삼의 법칙): 3개월 평균 − 지난 12개월 동안의 3개월 평균 최저. 0.5%p 이상이면 켜짐. keys: 없음"""
+    u = monthly(ctx.level("UNRATE"))
+    u3 = u.rolling(3).mean()
+    s = (u3 - u3.shift(1).rolling(12).min()).dropna()
+    v = s.iloc[-1]
+    status, tone = ("켜짐 (경기 침체 신호)", "hot") if v >= 0.5 else ("주의", "warn") if v >= 0.3 else ("꺼짐", "ok")
+    return card(cfg["title"], f"{v:+.2f}%p", status, tone,
+                f"실업률 {u.iloc[-1]:.1f}% · 3개월 평균 {u3.iloc[-1]:.2f}% · 지난 12개월 최저 {u3.shift(1).rolling(12).min().iloc[-1]:.2f}% ({u.index[-1]:%Y-%m} 기준)",
+                s.iloc[-36:])
+
+
+def term_spread(ctx, cfg):
+    """장단기 금리차: 10년 − 3개월 국채 금리. keys: 없음"""
+    t = (ctx.level("DGS10") - ctx.level("DGS3MO")).dropna()
+    v = t.iloc[-1]
+    low = t.iloc[-252:].min()
+    status, tone = ("역전", "warn") if v < 0 else ("역전 풀린 직후", "warn") if low < 0 else ("정상", "ok")
+    return card(cfg["title"], f"{v:+.2f}%p", status, tone,
+                f"10년 {ctx.level('DGS10').iloc[-1]:.2f}% − 3개월 {ctx.level('DGS3MO').iloc[-1]:.2f}% · 지난 1년 최저 {low:+.2f}%p", t.iloc[-250:])
+
+
+def credit_spread(ctx, cfg):
+    """회사채 신용 스프레드: BAA 회사채 − 10년 국채. keys: 없음"""
+    c = ctx.level("BAA10Y")
+    v = c.iloc[-1]
+    chg = v - c.loc[:c.index[-1] - pd.DateOffset(months=6)].iloc[-1]
+    status, tone = ("빠르게 확대", "warn") if chg > 0.5 else ("확대 중", "na") if chg > 0.2 else ("안정", "ok")
+    return card(cfg["title"], f"{v:.2f}%p", status, tone, f"6개월 {chg:+.2f}%p · {c.index[-1]:%Y-%m-%d} 기준", c.iloc[-250:])
+
+
+TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite, macro_env,
+                                 recession_watch, term_spread, credit_spread]}
 
 
 def compute_all(ctx, cards_cfg: list[dict]) -> list[dict]:

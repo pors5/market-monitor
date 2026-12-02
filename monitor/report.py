@@ -281,7 +281,7 @@ def fg_data(ctx) -> dict | None:
 
 def macro_table(ctx):
     rows = []
-    for n in ["DGS10", "DGS2", "DFF", "BAMLH0A0HYM2", "VIX", "DXY", "OIL", "USDKRW", "FEAR_GREED"]:
+    for n in ["DGS10", "DGS2", "DGS3MO", "DFF", "BAA10Y", "BAMLH0A0HYM2", "VIX", "DXY", "OIL", "USDKRW", "FEAR_GREED"]:
         try:
             s = ctx.level(n)
         except KeyError:

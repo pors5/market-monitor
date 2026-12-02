@@ -21,6 +21,8 @@ fred:
   CPIAUCSL: CPI
   PPIFIS: PPI(최종수요)
   UNRATE: 실업률
+  DGS3MO: 미국 3개월 금리
+  BAA10Y: 회사채 스프레드(BAA−10년)
   BAMLH0A0HYM2: 하이일드 스프레드
 
 labels:
@@ -34,4 +36,4 @@ labels:
   IEF: 7~10년 국채 ETF
 
 # 변화량을 % 수익률이 아니라 차이(%p, 점)로 보는 계열
-diff_series: [DGS10, DGS2, DFF, UNRATE, BAMLH0A0HYM2, FEAR_GREED]
+diff_series: [DGS10, DGS2, DFF, UNRATE, BAMLH0A0HYM2, FEAR_GREED, DGS3MO, BAA10Y]

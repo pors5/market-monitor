@@ -130,6 +130,19 @@ def market_frame(ctx) -> pd.DataFrame:
         m["y10"] = m["y10_chg6"] = np.nan
     m["rate_fall"] = m.y10_chg6 < -0.5
     m["macro"] = m.rate_fall.astype(int) - m.infl_bad.astype(int)
+    # 실업률 상승 신호(삼의 법칙): 실업률 3개월 평균 − 지난 12개월 동안의 3개월 평균 최저. 0.5%p 이상이면 켜짐.
+    # 다음 달 초에 발표되므로 그다음 달 말부터 안다고 본다. 빠진 달(2025-10)은 앞뒤로 메운다
+    if ctx.has("UNRATE"):
+        u3 = monthly(ctx.level("UNRATE")).rolling(3).mean()
+        sahm = u3 - u3.shift(1).rolling(12).min()
+        m["sahm"] = sahm.set_axis(sahm.index + pd.offsets.MonthEnd(2)).reindex(idx, method="ffill")
+    else:
+        m["sahm"] = np.nan
+    m["sahm_on"] = m.sahm >= 0.5
+    # 참고용: 장단기 금리차(10년 − 3개월), 회사채 신용 스프레드(BAA − 10년)
+    m["term"] = ((ctx.level("DGS10") - ctx.level("DGS3MO")).dropna().reindex(idx, method="ffill")
+                 if ctx.has("DGS10") and ctx.has("DGS3MO") else np.nan)
+    m["credit"] = ctx.level("BAA10Y").reindex(idx, method="ffill") if ctx.has("BAA10Y") else np.nan
     m["fear"] = (m.fg < 25) | (m.vix > 30)
     m["extreme"] = (m.fg < 15) | (m.vix > 35)
     m["greed"] = (m.fg > 75) & (m.spy_rsi > 70)
@@ -156,7 +169,7 @@ def product_frame(ctx, t: str, m: pd.DataFrame) -> pd.DataFrame:
     f["up"] = band_state(b)       # 상승 국면 (2배 보유 조건)
     f["m10"] = m10_state(b)       # 월말 10개월선 위
     f = f.join(m, how="left")
-    f["defense"] = (~f.m10) & f.infl_bad.fillna(False).astype(bool) & ~f.rate_fall.fillna(False).astype(bool)
+    f["defense"] = (~f.m10) & f.sahm_on.fillna(False).astype(bool)  # 월말 10개월선 아래 + 실업률 상승 신호
     return f
 
 
@@ -426,7 +439,7 @@ EV = {
     "lev": "200일선 ±2% 띠로 2배/1배를 바꾸면 S&P500(1989~) 연 15.9% vs 1배 11.3%, 나스닥100(1987~) 20.1% vs 15.0%, 10년 구간 89~94%에서 1배를 이김 (단 최대 낙폭은 1배보다 큼)",
     "lev_bad": "하락 국면에 2배를 계속 들고 있으면 최대 낙폭이 S&P500 −88%, 나스닥100 −99%까지 갔음",
     "sleeve": "대기자금 20%를 상승 국면엔 2배·하락 국면엔 현금으로 두면 S&P500 연 12.2% (하락 단계 규칙 10.5%, 바로 투자 11.3%, 현금 보관 9.9%), 최대 낙폭 −49% (바로 투자 −55%)",
-    "defense": "월말 10개월선 아래 + 물가·금리 나쁨일 때만 현금으로 피하면 S&P500 연 11.9% vs 계속 보유 11.3%, 최대 낙폭 −44% vs −55%",
+    "defense": "월말 10개월선 아래 + 실업률 상승 신호일 때만 현금으로 피하면 S&P500 연 12.5% vs 계속 보유 11.3%, 최대 낙폭 −34% vs −55% (나스닥100 15.9% vs 15.0%, −71% vs −83%)",
     "tlt": "주식이 3개월에 5% 넘게 빠질 때 TLT가 오른 비율: 상관 −0.3 미만이면 81%, +0.3 초과면 12% (2002~2026)",
 }
 
@@ -470,6 +483,10 @@ def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_toda
         r = []
         r.append("심리: " + ("극단적 공포 (과거엔 이후 1년 성과가 평소보다 좋았음)" if fear else "과열 (과거엔 이후 3개월이 평소보다 약했음)" if greed else "보통")
                  + f" · 물가·금리 점수 {mac:+d}")
+        tv_, cv_ = m.term.iloc[-1], m.credit.iloc[-1]
+        cchg = cv_ - m.credit.shift(126).iloc[-1] if cv_ == cv_ else float("nan")
+        r.append("경기: " + (f"장단기 금리차 {tv_:+.2f}%p" + (" (역전)" if tv_ < 0 else "") if tv_ == tv_ else "장단기 금리차 자료 없음")
+                 + (f" · 신용 스프레드 {cv_:.2f}%p (6개월 {cchg:+.2f}%p)" if cv_ == cv_ else " · 신용 스프레드 자료 없음 (FRED_API_KEY 필요)"))
         for gid in ("ta", "rel"):
             g = G.get(gid)
             if g and g["why"].get(t, "-") not in ("-", "기술적 분석 없음"):
@@ -501,11 +518,13 @@ def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_toda
         else:
             verdict, tone = V_LABEL["eq"][code]
             m10 = bool(f.m10.iloc[-1])
-            why.append(f"200일선 대비 {dist * 100:+.1f}% → " + ("상승 국면" if f.up.iloc[-1] else "하락 국면") + f" · 월말 10개월선 {'위' if m10 else '아래'} · 물가·금리 {'나쁨' if (f.infl_bad.iloc[-1] and not f.rate_fall.iloc[-1]) else '나쁘지 않음'}")
+            sv = f.sahm.iloc[-1]
+            why.append(f"200일선 대비 {dist * 100:+.1f}% → " + ("상승 국면" if f.up.iloc[-1] else "하락 국면") + f" · 월말 10개월선 {'위' if m10 else '아래'} · 실업률 상승 신호 "
+                       + (f"{sv:+.2f}%p ({'켜짐' if sv >= 0.5 else '꺼짐'}, 0.5 이상이면 켜짐)" if sv == sv else "자료 없음"))
             if code == "y":
                 why.append(EV["defense"] + ". 피할 곳: " + ("TLT (주식과 반대로 움직이는 중)" if sbc < 0 else "현금 (TLT가 주식과 같이 움직이는 중)"))
             elif code == "n":
-                why.append("하락 국면이지만 방어 조건(10개월선 아래 + 물가·금리 나쁨)은 아님 → 계속 보유가 과거엔 나았음 (시장을 떠나 있는 비용이 컸음)")
+                why.append("하락 국면이지만 방어 조건(월말 10개월선 아래 + 실업률 상승 신호)은 아님 → 계속 보유가 과거엔 나았음 (시장을 떠나 있는 비용이 컸음)")
             else:
                 why.append("상승 국면 → 계속 보유")
             if code != "g":
@@ -674,8 +693,11 @@ def market_summary(m: pd.DataFrame, frames: dict, groups: list[dict], comb: dict
         out.append(f"심리: 과열 구간 (공포탐욕 {fg:.0f}, SPY RSI {m.spy_rsi.iloc[-1]:.0f}). 과거엔 이후 3개월 수익이 평소보다 낮았다.")
     else:
         out.append(f"심리: 보통 (공포탐욕 {fg:.0f}, VIX {vix:.1f}).")
+    sv = m.sahm.iloc[-1]
+    if sv == sv:
+        out.append(f"경기: 실업률 상승 신호 {sv:+.2f}%p ({'켜짐 → 10개월선 아래인 주식은 방어 구간' if sv >= 0.5 else '꺼짐'}, 0.5 이상이면 켜짐).")
     if m.cpi_yoy.notna().iloc[-1]:
-        out.append(f"물가·금리: 10년 금리 6개월 {m.y10_chg6.iloc[-1]:+.2f}%p, 물가 1년 {m.cpi_yoy.iloc[-1]:.1f}% (6개월 전 {m.cpi_yoy6.iloc[-1]:.1f}%) → 점수 {int(m.macro.iloc[-1]):+d}.")
+        out.append(f"참고 · 물가·금리: 10년 금리 6개월 {m.y10_chg6.iloc[-1]:+.2f}%p, 물가 1년 {m.cpi_yoy.iloc[-1]:.1f}% (6개월 전 {m.cpi_yoy6.iloc[-1]:.1f}%) → 점수 {int(m.macro.iloc[-1]):+d}.")
     tr = [f"{t} {'위' if frames[t].base.iloc[-1] > frames[t].ma200.iloc[-1] else '아래'}" for t in ("SPY", "QQQ") if t in frames]
     out.append("추세: 200일선 " + ", ".join(tr) + ".")
     out.append(f"채권: 주식·채권 60일 상관 {c:+.2f} → " + ("TLT가 주식 하락을 막아 줄 가능성 높음." if c < -0.3 else "TLT 방어 기대 낮음, 방어는 현금 쪽." if c > 0 else "방어 효과 애매."))

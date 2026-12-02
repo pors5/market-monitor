@@ -316,3 +316,19 @@ def test_quiet_product_alerts_only_green_yellow_flips():
     msgs = alerts.diff(b, c, ctx, r, cfg)                # 회색 → 노랑: 초록에서 노랑으로 바뀐 셈
     assert len(msgs) == 1 and msgs[0].startswith("🟡")
 
+
+def test_sahm_signal_fills_missing_month_and_sets_defense():
+    from monitor import signals as S
+    months = pd.date_range("2018-01-01", periods=40, freq="MS")
+    un = pd.Series([4.0] * 30 + [4.3, 4.6, 4.9, 5.2, 5.5, 5.8, 6.0, 6.2, 6.4, 6.6], index=months)
+    un = un.drop(months[25])                                   # 빠진 달 (셧다운 같은 경우)
+    days = pd.bdate_range("2017-01-02", "2021-06-30")
+    px = pd.Series(np.r_[np.linspace(100, 150, len(days) - 120), np.linspace(150, 100, 120)], index=days)
+    ctx = Ctx(prices=pd.DataFrame({"SPY": px}), fred={"UNRATE": un}, rules=RULES)
+    m = S.market_frame(ctx)
+    assert m.sahm.notna().iloc[-1]                             # 빠진 달이 있어도 계산됨
+    assert m.sahm.iloc[-1] >= 0.5 and m.sahm_on.iloc[-1]
+    f = S.product_frame(ctx, "SPY", m)
+    assert f.defense.iloc[-1]                                  # 하락 + 실업률 신호 → 방어 구간
+    assert not f.defense.iloc[400]                             # 오르는 중, 신호 없음
+

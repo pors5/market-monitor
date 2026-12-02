@@ -2,8 +2,17 @@
 # type 별로 쓰는 키는 monitor/indicators.py 의 같은 이름 함수 설명을 본다.
 
 cards:
+  - type: recession_watch
+    title: 실업률 상승 신호 (경기 침체)
+
   - type: macro_env
     title: 물가·금리 환경
+
+  - type: term_spread
+    title: 장단기 금리차 (10년−3개월)
+
+  - type: credit_spread
+    title: 회사채 신용 스프레드
 
   - type: cpi_regime
     title: 물가 국면
