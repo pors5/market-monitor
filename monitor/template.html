@@ -208,9 +208,10 @@ details.card.fold[open] > summary{margin-bottom:6px}
 <section id="s-ratio"><h2>비율 차트 (상대강도)</h2><p class="sub">두 상품 가격을 나눈 값. 오르면 앞쪽이 더 강하다는 뜻. 점선은 200일 평균. '과거엔'은 지금과 같은 흐름이었던 날 뒤 3개월 결과입니다.</p><div class="ctrl" id="ratio-period"></div><div id="ratios"></div><div id="overlays"></div></section>
 
 <section id="s-overlay">
-  <h2>겹쳐보기</h2><p class="sub">기간 시작을 0%로 맞춘 누적 수익률 (배당·분배금을 받은 날 다시 투자, 배당세 떼기 전). 범례를 누르면 켜고 끕니다.</p>
+  <h2>겹쳐보기</h2><p class="sub">기간 시작을 0%로 맞춘 누적 수익률. 배당·분배금은 받은 날 다시 투자. <b>세후</b>는 개인 일반계좌 기준: 미국 배당 15% 원천징수 뒤 재투자, 사고팔 때 수수료·환전 0.1%씩, 그날 다 팔면 원화로 계산한 매매차익(환차익 포함)의 22% 양도세. 연 250만 원 공제는 금액에 따라 달라 빼지 않았음(실제는 이보다 조금 나음). <b>세전</b>은 세금·수수료 없이. 범례를 누르면 켜고 끕니다.</p>
   <div class="ctrl" id="ov-period"></div>
   <div class="ctrl" id="ov-cur"></div>
+  <div class="ctrl" id="ov-tax"></div>
   <div class="chart" id="ov"></div>
 </section>
 
@@ -435,7 +436,9 @@ function drawFG(){
 }
 
 // ---------- 겹쳐보기
-const OV = {period:'1Y', cur:'KRW'};
+const OV = {period:'1Y', cur:'KRW', tax:'net'};
+// 세후: 미국 배당 15% 원천징수 뒤 재투자, 사고팔 때 수수료·환전 0.1%씩, 그날 다 팔면 원화 기준 매매차익의 22%(연 250만 원 공제는 금액을 몰라 빼지 않음 → 보수적)
+const TAX = {div: 0.15, gain: 0.22, fee: 0.001};
 const PERIODS = [['1M',1],['3M',3],['6M',6],['1Y',12],['3Y',36],['5Y',60],['10Y',120],['전체',0]];
 function buttons(el, items, key, state, redraw){
   el.innerHTML = '';
@@ -452,9 +455,27 @@ function drawOverlay(){
   let start = 0;
   if (months){ const d = new Date(o.dates[n-1]); d.setMonth(d.getMonth() - months); const s = d.toISOString().slice(0,10); start = o.dates.findIndex(x => x >= s); }
   const traces = D.products.map(t => {
-    const raw = o.series[t].map((v, i) => v == null ? null : (OV.cur === 'KRW' ? (o.fx[i] == null ? null : v * o.fx[i]) : v));
-    let base = null; const x = [], y = [];
-    for (let i = start; i < n; i++){ const v = raw[i]; if (v == null) continue; if (base == null) base = v; x.push(o.dates[i]); y.push((v / base - 1) * 100); }
+    const x = [], y = [];
+    if (OV.tax === 'net'){
+      const s = o.series[t], dv = (o.div || {})[t] || {};
+      let V = null, basis = 0, fx0 = null, fx = null, prev = null;
+      for (let i = start; i < n; i++){
+        if (o.fx[i] != null) fx = o.fx[i];
+        if (s[i] == null || fx == null) continue;
+        if (V == null){ V = 1 - TAX.fee; fx0 = fx; basis = fx; prev = s[i]; }
+        else {
+          const dy = dv[i] || 0, r = s[i] / prev - 1;
+          basis += V * (1 - TAX.div) * dy * fx;      // 재투자한 배당(세후)은 취득가에 더함
+          V *= 1 + r - TAX.div * dy; prev = s[i];
+        }
+        const gross = V * fx * (1 - TAX.fee), net = gross - TAX.gain * Math.max(0, gross - basis);
+        x.push(o.dates[i]); y.push(((OV.cur === 'KRW' ? net / fx0 : net / fx) - 1) * 100);
+      }
+    } else {
+      const raw = o.series[t].map((v, i) => v == null ? null : (OV.cur === 'KRW' ? (o.fx[i] == null ? null : v * o.fx[i]) : v));
+      let base = null;
+      for (let i = start; i < n; i++){ const v = raw[i]; if (v == null) continue; if (base == null) base = v; x.push(o.dates[i]); y.push((v / base - 1) * 100); }
+    }
     return {x, y, name:t, type:'scatter', mode:'lines', line:{width:2, color:colorOf(t)}, hovertemplate:'%{y:.1f}%'};
   });
   Plotly.react('ov', traces, baseLayout({yaxis:Object.assign(axStyle(), {ticksuffix:'%'})}), CFG);
@@ -1147,6 +1168,7 @@ function drawAll(){
   drawTA(); lwButtons(); drawLW(); drawDoc(); drawHist();
   buttons(document.getElementById('ov-period'), PERIODS.map(p => [p[0], p[0]]), 'period', OV, drawOverlay);
   buttons(document.getElementById('ov-cur'), [['원화', 'KRW'], ['달러', 'USD']], 'cur', OV, drawOverlay);
+  buttons(document.getElementById('ov-tax'), [['세후 (그날 다 팔면)', 'net'], ['세전', 'gross']], 'tax', OV, drawOverlay);
   buttons(document.getElementById('hp'), Object.keys(D.heat.periods).map(k => [k, k]), 'p', HP, drawHeat);
 }
 drawAll();

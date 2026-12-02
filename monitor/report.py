@@ -39,7 +39,15 @@ def _dates(idx):
 def overlay_data(ctx):
     df = ctx.prices[ctx.products].dropna(how="all")
     fx = ctx.prices["USDKRW"].reindex(df.index).ffill()
-    return {"dates": _dates(df.index), "series": {t: _arr(df[t], 3) for t in ctx.products}, "fx": _arr(fx, 2)}
+    # 배당·분배금: 배당 재투자 가격과 실제 거래 가격의 하루 수익률 차이 = 그날 받은 배당 / 전날 가격 (세후 계산용, 0 아닌 날만)
+    div = {}
+    for t in ctx.products:
+        if t in ctx.ohlc and "Close" in ctx.ohlc[t]:
+            raw = ctx.ohlc[t]["Close"].reindex(df.index)
+            dy = (df[t].pct_change() - raw.pct_change()).dropna()
+            dy = dy[dy > 1e-4]
+            div[t] = {int(df.index.get_loc(d)): round(float(v), 5) for d, v in dy.items()}
+    return {"dates": _dates(df.index), "series": {t: _arr(df[t], 3) for t in ctx.products}, "fx": _arr(fx, 2), "div": div}
 
 
 def _aligned_levels(ctx, names, years):
