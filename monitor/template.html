@@ -891,7 +891,8 @@ const VH = {t: 'SPY', p: '3Y'};
 const VCOL = () => ({g: css('--ok'), n: css('--na'), y: css('--warn')});
 const VNAME = {g: '초록', n: '회색', y: '노랑'};
 function mixLabel(g, n, y){
-  return g >= 60 ? '매수 쪽 우세' : y >= 60 ? '조심 쪽 우세' : n >= 60 ? '신호 없음 우세' : '혼재 (지켜보기)';
+  // 새 판정의 색 뜻(초록 보유·운용 / 회색 주의 / 노랑 줄이거나 바꿈)에 맞춰 색 이름으로
+  return g >= 60 ? '초록 우세' : y >= 60 ? '노랑 우세' : n >= 60 ? '회색 우세' : '혼재 (지켜보기)';
 }
 function drawHist(){
   const V = D.judge && D.judge.vhist;
@@ -925,7 +926,8 @@ function drawHist(){
   Plotly.react('vh-month', [mk('g'), mk('n'), mk('y')], baseLayout({barmode: 'stack', bargap: 0.1, showlegend: false,
     yaxis: Object.assign(axStyle(), {range: [0, 100], ticksuffix: '%'})}), CFG);
   // 이번 달·최근 석 달 요약
-  const last = ks.slice(-3).map(k => { const q = pct(k); return `${k}: 초록 ${q.g.toFixed(0)}% · 회색 ${q.n.toFixed(0)}% · 노랑 ${q.y.toFixed(0)}% → <b>${mixLabel(q.g, q.n, q.y)}</b>`; });
+  // 판단 문구는 통째로 줄바꿈되게 (글자 하나만 다음 줄로 넘어가지 않게)
+  const last = ks.slice(-3).map(k => { const q = pct(k); return `${k}: 초록 ${q.g.toFixed(0)}% · 회색 ${q.n.toFixed(0)}% · 노랑 ${q.y.toFixed(0)}% <b style="white-space:nowrap">→ ${mixLabel(q.g, q.n, q.y)}</b>`; });
   document.getElementById('vh-now').innerHTML = `<div class="stat">${last.reverse().join('<br>')}<br><span class="note">한 색이 60% 넘으면 그 쪽 우세, 아니면 혼재. 이번 달은 아직 진행 중입니다.</span></div>`;
   // 색별 성적, 바뀌는 빈도, 적립식 비교
   const S = P.stats, row = k => { const s = S[k].s; return `<tr><td><span class="vb ${k === 'g' ? 'buy' : k === 'y' ? 'caution' : 'hold'}">${VNAME[k]}</span></td><td class="r">${S[k].share}%</td>
