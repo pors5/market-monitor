@@ -5,7 +5,7 @@ name: update
 
 on:
   schedule:
-    - cron: "30 21 * * 0-4"   # 한국 화~토 아침 (미국 월~금 마감 후)
+    - cron: "30 21 * * 1-5"   # 한국 화~토 아침 (미국 월~금 마감 후). 토요일 아침 실행이 주간 요약을 보낸다
     - cron: "45 13 * * 1-5"   # 한국 월~금 밤
   workflow_dispatch: {}
 
@@ -77,3 +77,16 @@ jobs:
           git commit -q -m "update $(date -u +%F_%H%M)"
           git push -q origin HEAD:gh-pages --force
           echo "gh-pages 에 올림"
+
+      # 앞 단계(데이터·계산·올리기) 중 하나라도 실패하면 텔레그램으로 알린다 (조용히 멈추지 않게)
+      - name: 실패 알림
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then echo "텔레그램 설정 없음"; exit 0; fi
+          curl -s -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=❌ 마켓 모니터 실행 실패. 이번 갱신과 알림이 빠졌습니다. 로그: ${RUN_URL}"

@@ -8,7 +8,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import yaml
 
@@ -17,6 +20,15 @@ from . import alerts, data, indicators, report, rules, signals
 
 def load_yaml(name: str) -> dict:
     return yaml.safe_load(Path("config", name).read_text(encoding="utf-8"))
+
+
+def last_commit() -> float | None:
+    """저장소 마지막 커밋 시각(유닉스 초). GitHub는 60일 활동이 없으면 예약 실행을 끄므로 주간 요약에서 미리 알린다."""
+    try:
+        out = subprocess.run(["git", "log", "-1", "--format=%ct"], capture_output=True, text=True, timeout=10)
+        return float(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
 
 
 def main(argv=None) -> None:
@@ -45,6 +57,9 @@ def main(argv=None) -> None:
     prev = alerts.load_state(site / "state.json")
     state = alerts.build_state(ctx, results, rules_cfg["macro_alerts"], judge)
     msgs = alerts.diff(prev, state, ctx, results, rules_cfg)
+    now = datetime.now(ZoneInfo("Asia/Seoul"))
+    urgent, rest = alerts.watch(prev, state, ctx, judge, now, list(uni["products"]), last_commit())
+    msgs = urgent + msgs + rest
 
     wanted = list(uni["products"]) + list(uni["market"]) + list(uni["fred"]) + ["FEAR_GREED"]
     report.build(ctx, cards, results, rules_cfg, ind_cfg, msgs, site / "index.html", wanted, pre=(ta, pstats, judge, frames, m))

@@ -359,3 +359,106 @@ def test_fallback_sources_are_used_when_fred_is_blocked(monkeypatch, tmp_path):
     assert data.fetch_fred("DFF").iloc[-1, 0] == 3.9
     with pytest.raises(RuntimeError):
         data.fetch_fred("BAA10Y")                      # FRED 에만 있는 계열
+
+
+# ---------- 주간 요약 · 고장 · 전환 예고 · 방어 조기 경보
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+KST = ZoneInfo("Asia/Seoul")
+
+
+def _kst(d, hour=7):
+    d = pd.Timestamp(d)
+    return datetime(d.year, d.month, d.day, hour, 0, tzinfo=KST)
+
+
+def _watch(prev, ctx, now, products=("SPY",), judge=None):
+    st = {"rules": {}, "macro": {}, "verdict": {}}
+    u, r = alerts.watch(prev, st, ctx, judge, now, list(products))
+    return st, u, r
+
+
+def test_band_pre_alert_once_until_far_again():
+    base = [100.0] * 250 + [95.0] * 20
+    def ctx_with(last):
+        px = ser(base + [last], start="2020-01-01")
+        return Ctx(prices=pd.DataFrame({"SPY": px}), fred={}, rules=RULES), px.index[-1]
+    c, d = ctx_with(100.5)                       # 하락 국면, 상승 전환 가격(약 101.5)까지 1% 남음
+    s = alerts.band_now(c.level("SPY"))
+    assert not s["up"] and 0 < s["left"] < alerts.NEAR
+    now = _kst(d + pd.Timedelta(days=1))
+    s0, _, _ = _watch({"verdict": {}}, c, now)
+    s0["watch"].pop("near")                      # 이 기능이 처음 들어간 날처럼
+    s1, _, r1 = _watch(s0, c, now)
+    assert sum(m.startswith("⏳ SPY 상승 전환까지") for m in r1) == 1
+    s2, _, r2 = _watch(s1, c, now)
+    assert not any(m.startswith("⏳") for m in r2)     # 같은 접근에선 한 번만
+    c_far, _ = ctx_with(90.0)                    # 기준에서 4% 넘게 멀어지면 다시 예고 가능
+    s3, _, _ = _watch(s2, c_far, now)
+    s4, _, r4 = _watch(s3, c, now)
+    assert any(m.startswith("⏳ SPY") for m in r4)
+
+
+def test_sahm_early_warning_levels():
+    months = pd.date_range("2018-01-01", periods=30, freq="MS")
+    def ctx_upto(vals):
+        return Ctx(prices=pd.DataFrame(), fred={"UNRATE": pd.Series(vals, index=months[:len(vals)])}, rules=RULES)
+    flat = [4.0] * 20
+    now = _kst("2020-12-01")
+    s0, _, _ = _watch({"verdict": {}}, ctx_upto(flat), now, products=())
+    s1, _, r1 = _watch(s0, ctx_upto(flat + [4.4, 4.4, 4.4]), now, products=())   # 3개월 평균 +0.4
+    assert any(m.startswith("⚠️ 실업률 상승 신호 +0.40") for m in r1)
+    s2, _, r2 = _watch(s1, ctx_upto(flat + [4.4, 4.4, 4.4, 4.7]), now, products=())  # +0.5
+    assert any(m.startswith("🚨 실업률 상승 신호") and "켜짐" in m for m in r2)
+    s3, _, r3 = _watch(s2, ctx_upto(flat + [4.4, 4.4, 4.4, 4.7, 4.7]), now, products=())
+    assert not any("실업률" in m for m in r3)                                   # 그대로면 조용
+
+
+def test_month_end_m10_warning_once_per_month():
+    days = pd.bdate_range("2019-01-01", "2021-06-28")         # 6월 마지막 주 (남은 평일 2일)
+    june = days >= "2021-06-01"
+    px = pd.Series(np.where(june, 0, np.linspace(100, 150, len(days))), index=days)
+    px[june] = np.linspace(148, 118, june.sum())              # 6월에 급락 → 10개월선 아래로
+    ctx = Ctx(prices=pd.DataFrame({"SPY": px}), fred={}, rules=RULES)
+    now = _kst("2021-06-29")
+    s0, _, _ = _watch({"verdict": {}}, ctx, now)
+    s0["watch"]["m10_sent"] = {}
+    s1, _, r1 = _watch(s0, ctx, now)
+    msg = [m for m in r1 if m.startswith("📅 SPY")]
+    assert len(msg) == 1 and "10개월선 아래" in msg[0] and "남은 거래일 2일" in msg[0] and "판정은 그대로" in msg[0]
+    _, _, r2 = _watch(s1, ctx, now)
+    assert not any(m.startswith("📅") for m in r2)
+
+
+def test_weekly_summary_on_saturday_and_health():
+    px = ser([100.0] * 260, start="2021-01-04")
+    ctx = Ctx(prices=pd.DataFrame({"SPY": px}), fred={}, rules=RULES)
+    last = px.index[-1]
+    fri = _kst(last + pd.offsets.Week(weekday=4))
+    sat = fri + pd.Timedelta(days=1)
+    judge = {"combine": {"rows": [{"id": "SPY", "name": "SPY (S&P500)", "tone": "hold", "verdict": "보유하되 주의 (하락 국면)", "why": []}]}}
+    s0, _, _ = _watch({"verdict": {}}, ctx, fri, judge=judge)
+    s1, u1, r1 = _watch(s0, ctx, fri, judge=judge)
+    assert not any(m.startswith("🗓") for m in r1) and u1 == []
+    s2, _, r2 = _watch(s1, ctx, sat, judge=judge)
+    wk = [m for m in r2 if m.startswith("🗓 주간 요약")]
+    assert len(wk) == 1 and "⚪ SPY: 보유하되 주의" in wk[0]
+    _, _, r3 = _watch(s2, ctx, sat, judge=judge)
+    assert not any(m.startswith("🗓") for m in r3)              # 같은 주에 두 번 안 보냄
+    # 고장: 판정 실패·가격 없는 상품 → 한 번 알리고, 고쳐지면 복구 알림
+    s4, u4, _ = _watch(s2, ctx, sat, products=("SPY", "QQQ"), judge=None)
+    assert any("판단 계산에 실패" in m for m in u4) and any("가격 없음: QQQ" in m for m in u4)
+    _, u5, _ = _watch(s4, ctx, sat, products=("SPY", "QQQ"), judge=None)
+    assert u5 == []
+    _, u6, _ = _watch(s4, ctx, sat, judge=judge)
+    assert len(u6) == 1 and u6[0].startswith("✅ 복구됨")
+
+
+def test_stale_prices_detected():
+    px = ser([100.0] * 30, start="2021-01-04")
+    ctx = Ctx(prices=pd.DataFrame({"SPY": px}), fred={}, rules=RULES)
+    probs = alerts.health(ctx, {"combine": {"rows": [1]}}, _kst(px.index[-1] + pd.Timedelta(days=8)), ["SPY"])
+    assert "stale" in probs
+    probs = alerts.health(ctx, {"combine": {"rows": [1]}}, _kst(px.index[-1] + pd.Timedelta(days=1)), ["SPY"])
+    assert "stale" not in probs

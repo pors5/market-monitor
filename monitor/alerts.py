@@ -8,6 +8,9 @@ import json
 import os
 import urllib.parse
 import urllib.request
+from zoneinfo import ZoneInfo
+
+import pandas as pd
 
 from .data import monthly
 
@@ -112,3 +115,212 @@ def load_state(path) -> dict | None:
         return json.loads(open(path, encoding="utf-8").read())
     except (FileNotFoundError, json.JSONDecodeError):
         return None
+
+
+# ---------- 주간 요약 · 고장 · 전환 예고 · 방어 조기 경보
+# 판정 알림은 1년에 몇 번만 오므로, 조용한 게 '아무 일 없음'인지 '앱이 멈춤'인지 구분하고
+# 판정이 바뀌기 전에 준비할 시간을 주는 알림들. 판정 규칙 자체는 바꾸지 않는다.
+
+NEAR = 0.02          # 전환 기준까지 2% 안이면 예고 (카드의 '곧 바뀔 수 있음'과 같은 기준)
+REARM = 0.04         # 예고한 뒤 기준에서 4% 넘게 멀어지면 다음에 다시 예고
+SAHM_WARN, SAHM_ON, SAHM_RESET = 0.3, 0.5, 0.2
+STALE_BDAYS = 3      # 가격 기준일이 평일 3일 넘게 밀리면 고장으로 봄 (휴장 하루 + 아직 안 올라온 오늘 허용)
+REPO_IDLE_DAYS = 45  # GitHub는 저장소 활동이 60일 없으면 예약 실행을 끈다
+WEEKDAY_SUMMARY = 5  # 토요일 (한국 시각)
+
+AFFECTS = {"SPY": "SPY 국면 · SSO 2배 · 대기자금", "QQQ": "QQQ 국면 · QLD 2배", "SCHD": "SCHD 국면"}
+BAND_BASES = ("SPY", "QQQ", "SCHD")
+
+
+def band_now(px) -> dict:
+    """200일선 ±2% 띠: 지금 국면과 반대쪽 전환 가격까지 남은 거리 (카드와 같은 계산)."""
+    from .signals import band_state
+    up = bool(band_state(px).iloc[-1])
+    ma = float(px.rolling(200).mean().iloc[-1])
+    trig = ma * (0.98 if up else 1.02)
+    last = float(px.iloc[-1])
+    left = trig / last - 1                       # 상승 국면이면 음수(아래로 이만큼), 하락 국면이면 양수
+    crossed = left > 0 if up else left < 0       # 오늘 종가로 이미 넘음 → 다음 거래일부터 판정이 바뀜
+    return {"up": up, "dist200": last / ma - 1, "trig": trig, "left": left, "crossed": crossed}
+
+
+def sahm_now(ctx) -> float | None:
+    """가장 최근 발표 기준 실업률 상승 신호 (삼의 법칙)."""
+    if not ctx.has("UNRATE"):
+        return None
+    u3 = monthly(ctx.level("UNRATE")).rolling(3).mean()
+    s = (u3 - u3.shift(1).rolling(12).min()).dropna()
+    return float(s.iloc[-1]) if len(s) else None
+
+
+def _near_msgs(ctx, prev_w: dict, w: dict) -> list[str]:
+    out, keep = [], {}
+    old = prev_w.get("near", {})
+    for b in BAND_BASES:
+        if not ctx.has(b) or len(ctx.level(b)) < 201:
+            continue
+        s = band_now(ctx.level(b))
+        o = old.get(b, {})
+        armed = o.get("armed", True) if o.get("up") == s["up"] else True   # 국면이 바뀌면 새로 예고 가능
+        near = abs(s["left"]) < NEAR or s["crossed"]
+        if near and armed:
+            to = "하락" if s["up"] else "상승"
+            if s["crossed"]:
+                head = f"⏳ {b} 오늘 종가로 {to} 전환 가격({s['trig']:,.2f})을 넘었습니다. 다음 거래일부터 판정이 바뀝니다"
+            else:
+                head = f"⏳ {b} {to} 전환까지 {s['left'] * 100:+.1f}% (전환 가격 {s['trig']:,.2f}, 200일선 대비 {s['dist200'] * 100:+.1f}%)"
+            out.append(f"{head}\n· 바뀌는 판정: {AFFECTS[b]}")
+            armed = False
+        elif abs(s["left"]) > REARM:
+            armed = True
+        keep[b] = {"up": s["up"], "armed": armed}
+    w["near"] = keep
+    return out
+
+
+def _bdays_left_in_month(d) -> int:
+    return len(pd.bdate_range(d + pd.Timedelta(days=1), d + pd.offsets.MonthEnd(0)))
+
+
+def _defense_msgs(ctx, prev_w: dict, w: dict) -> list[str]:
+    from .indicators import _m10_now
+    out = []
+    sv = sahm_now(ctx)
+    lvl = prev_w.get("sahm_lvl", 0.0)
+    if sv is not None:
+        if sv >= SAHM_ON and lvl < SAHM_ON:
+            out.append(f"🚨 실업률 상승 신호 {sv:+.2f}%p → 켜짐 (0.5 이상). 방어 조건 2개 중 하나입니다.\n"
+                       "· 이제 SPY·QQQ·SCHD가 월말에 10개월선 아래로 마치면 그 상품은 방어 구간(노랑)이 됩니다")
+            lvl = SAHM_ON
+        elif sv >= SAHM_WARN and lvl < SAHM_WARN:
+            out.append(f"⚠️ 실업률 상승 신호 {sv:+.2f}%p. 0.5가 되면 방어 조건 하나가 켜집니다 (지금은 판정 그대로)")
+            lvl = SAHM_WARN
+        elif sv < SAHM_ON and lvl >= SAHM_ON:
+            out.append(f"✅ 실업률 상승 신호 {sv:+.2f}%p → 꺼짐 (0.5 미만). 방어 구간 조건이 풀렸습니다")
+            lvl = SAHM_WARN
+        if sv < SAHM_RESET:
+            lvl = 0.0
+    w["sahm_lvl"] = lvl
+    on = sv is not None and sv >= SAHM_ON
+
+    sent = dict(prev_w.get("m10_sent", {}))
+    for b in BAND_BASES:
+        if not ctx.has(b) or len(ctx.level(b)) < 230:
+            continue
+        px = ctx.level(b)
+        d = px.index[-1]
+        left = _bdays_left_in_month(d)
+        if left == 0 or left > 4:                 # 이번 달 마지막 주(남은 평일 1~4일)에만
+            continue
+        last_up, dproj, _ = _m10_now(px)
+        key = f"{d:%Y-%m}"
+        if sent.get(b) == key:
+            continue
+        if last_up and dproj < 0:
+            tail = ("실업률 상승 신호도 켜져 있어 이대로면 월말에 방어 구간(노랑)이 됩니다" if on else
+                    f"실업률 상승 신호는 꺼져 있어(" + (f"{sv:+.2f}%p" if sv is not None else "자료 없음") + ") 방어 조건 2개 중 1개만 켜짐, 판정은 그대로")
+            out.append(f"📅 {b} 이번 달을 지금 가격으로 마치면 10개월선 아래 ({dproj * 100:+.1f}%), 남은 거래일 {left}일\n· {tail}")
+            sent[b] = key
+        elif not last_up and dproj > 0 and on:
+            out.append(f"📅 {b} 이번 달을 지금 가격으로 마치면 10개월선 위로 회복 ({dproj * 100:+.1f}%), 남은 거래일 {left}일\n· 월말에 방어 구간이 풀립니다")
+            sent[b] = key
+    w["m10_sent"] = sent
+    return out
+
+
+def health(ctx, judge: dict | None, now, products: list[str]) -> dict[str, str]:
+    """지금 고장 난 것들 {키: 설명}. 비어 있으면 정상."""
+    p = {}
+    if not ctx.has("SPY"):
+        p["prices"] = "가격 데이터를 하나도 못 받았습니다"
+    else:
+        last = ctx.level("SPY").index[-1]
+        today_us = pd.Timestamp(now.astimezone(ZoneInfo("America/New_York")).date())
+        gap = len(pd.bdate_range(last + pd.Timedelta(days=1), today_us))
+        if gap > STALE_BDAYS:
+            p["stale"] = f"가격 기준일이 {last:%Y-%m-%d}에 멈춰 있습니다 (평일 {gap}일째 새 값 없음)"
+    miss = [t for t in products if not ctx.has(t)]
+    if miss:
+        p["missing"] = "가격 없음: " + ", ".join(miss)
+    if not judge or not ((judge.get("combine") or {}).get("rows")):
+        p["judge"] = "오늘의 판단 계산에 실패했습니다 (판정 알림이 오지 않음)"
+    if ctx.has("UNRATE"):
+        lu = ctx.level("UNRATE").index[-1]
+        if (pd.Timestamp(now.date()) - lu).days > 100:
+            p["unrate"] = f"실업률이 {lu:%Y-%m}에 멈춰 있습니다 (방어 구간 판단에 쓰임)"
+    else:
+        p["unrate"] = "실업률 데이터가 없습니다 (방어 구간 판단 불가)"
+    return p
+
+
+def _weekly_msg(ctx, judge: dict | None, now, last_commit: float | None, problems: dict) -> str:
+    rows = ((judge or {}).get("combine") or {}).get("rows", [])
+    lines = [f"🗓 주간 요약 ({now:%m/%d})"]
+    if ctx.has("SPY"):
+        lines[0] += f" · 가격 기준일 {ctx.level('SPY').index[-1]:%m/%d}"
+    band = {b: band_now(ctx.level(b)) for b in BAND_BASES if ctx.has(b) and len(ctx.level(b)) >= 201}
+    base_of = {"SSO": "SPY", "QLD": "QQQ", "CASH": "SPY"}
+    for r in rows:
+        code = TONE_CODE.get(r["tone"], "n")
+        name = r["name"].split(" (")[0] if r["id"] != "CASH" else "대기자금"
+        extra = ""
+        b = base_of.get(r["id"], r["id"])
+        if r["id"] in BAND_BASES and b in band:
+            s = band[b]
+            extra = f" · {'하락' if s['up'] else '상승'} 전환까지 {s['left'] * 100:+.1f}%"
+        lines.append(f"{DOT[code]} {name}: {r['verdict']}{extra}")
+    wk = []
+    for b in ("SPY", "QQQ"):
+        if ctx.has(b):
+            px = ctx.level(b)
+            prior = px[px.index <= px.index[-1] - pd.Timedelta(days=7)]
+            if len(prior):
+                wk.append(f"{b} {(px.iloc[-1] / prior.iloc[-1] - 1) * 100:+.1f}%")
+    if wk:
+        lines.append("한 주 등락: " + " · ".join(wk))
+    sv = sahm_now(ctx)
+    if sv is not None:
+        lines.append(f"실업률 상승 신호 {sv:+.2f}%p ({'켜짐' if sv >= SAHM_ON else '꺼짐'}, 0.5 이상이면 켜짐)")
+    lines.append("⚠️ 고장: " + " / ".join(problems.values()) if problems else "데이터·계산 정상")
+    if last_commit:
+        idle = (now.timestamp() - last_commit) / 86400
+        if idle > REPO_IDLE_DAYS:
+            lines.append(f"⚠️ 저장소 마지막 커밋이 {idle:.0f}일 전입니다. 60일이 되면 GitHub가 예약 실행을 끕니다 → 아무 커밋이나 하나 올려 주세요")
+    return "\n".join(lines)
+
+
+def watch(prev: dict | None, state: dict, ctx, judge: dict | None, now, products: list[str],
+          last_commit: float | None = None) -> tuple[list[str], list[str]]:
+    """(먼저 보낼 고장 알림, 판정 알림 뒤에 붙일 예고·경보·주간 요약). 기억할 값은 state['watch']에 남긴다.
+    처음 실행(이전 상태 없음)에는 기준만 저장하고 보내지 않는다."""
+    prev_w = (prev or {}).get("watch", {})
+    w = state.setdefault("watch", {})
+    first = not prev
+
+    probs = health(ctx, judge, now, products)
+    old_p = prev_w.get("problems", {})
+    urgent = [f"⚠️ 고장: {v}" for k, v in probs.items() if k not in old_p]
+    fixed = [old_p[k] for k in old_p if k not in probs]
+    if fixed:
+        urgent.append("✅ 복구됨: " + " / ".join(fixed))
+    w["problems"] = probs
+
+    rest = []
+    for part in (_near_msgs, _defense_msgs):
+        try:
+            rest += part(ctx, prev_w, w)
+        except Exception as e:  # 예고가 실패해도 다른 알림은 보낸다
+            print(f"[경고] {part.__name__} 실패: {e!r}")
+
+    wk = f"{now.isocalendar()[0]}-W{now.isocalendar()[1]:02d}"
+    w["weekly"] = prev_w.get("weekly")
+    last_sent = prev_w.get("weekly_ts")
+    due = now.weekday() == WEEKDAY_SUMMARY or (last_sent is not None and now.timestamp() - last_sent > 8 * 86400)
+    if due and prev_w.get("weekly") != wk:
+        rest.append(_weekly_msg(ctx, judge, now, last_commit, probs))
+        w["weekly"], w["weekly_ts"] = wk, now.timestamp()
+    else:
+        w["weekly_ts"] = last_sent if last_sent is not None else now.timestamp()
+    if first:
+        return [], []
+    return urgent, rest
