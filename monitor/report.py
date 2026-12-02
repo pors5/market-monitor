@@ -165,32 +165,103 @@ def _marks(f: pd.DataFrame, daily_index, rule, start) -> list:
     return out
 
 
+def _event_marks(events, daily_index, rule, start) -> list:
+    """(날짜, 위치, 모양, 종류, 글자) 목록 → 봉 날짜에 맞춘 표시. 주봉·월봉은 그 기간 첫 거래일."""
+    per = daily_index.to_period(rule) if rule else None
+    first = daily_index.to_series().groupby(per).first() if rule else None
+    out, seen = [], set()
+    for d, pos, shape, kind, text in sorted(events, key=lambda x: x[0]):
+        if rule:
+            d = first.get(pd.Period(d, per.freq))
+            if d is None:
+                continue
+        if start is not None and d < start:
+            continue
+        if (d, text) in seen:
+            continue
+        seen.add((d, text))
+        out.append({"time": d.strftime("%Y-%m-%d"), "position": pos, "shape": shape, "kind": kind, "text": text})
+    return out
+
+
+def _verdict_events(t: str, f: pd.DataFrame) -> list:
+    """판정 신호: 200일선 띠 국면 전환, (1배 주식) 방어 구간 켜짐·해제. 그 상태가 적용되기 시작한 날에 찍는다."""
+    ev = []
+    up = f.up.astype(bool)
+    flip = up.ne(up.shift()) & up.shift().notna()
+    base = signals.BASE.get(t, t)
+    for d in up.index[flip]:
+        if up[d]:
+            ev.append((d, "belowBar", "arrowUp", "buy", f"{base} 상승 국면"))
+        else:
+            ev.append((d, "aboveBar", "arrowDown", "caution", f"{base} 하락 국면"))
+    if t in ("SPY", "QQQ", "SCHD"):
+        dfn = f.defense.astype(bool)
+        fl = dfn.ne(dfn.shift()) & dfn.shift().notna()
+        for d in dfn.index[fl]:
+            ev.append((d, "aboveBar", "square", "hot" if dfn[d] else "info", "방어 구간" if dfn[d] else "방어 해제"))
+    return ev
+
+
+def _guide(ctx, t: str, df: pd.DataFrame, f, di, start) -> dict:
+    """판정선: 일봉 = 200일선 ±2% (판정과 같은 배당 포함 가격으로 계산해 차트 가격에 맞춤), 주봉 = 40주선, 월봉 = 10개월선.
+    2배 상품은 기초지수 기준이라 차트에 그리지 않는다."""
+    if t in signals.BASE or not ctx.has(t):
+        return {}
+    adj = ctx.level(t).reindex(di).ffill()
+    ratio = df.Close / adj
+    out = {}
+    if f is not None:
+        mid = f.ma200.reindex(di) * ratio
+        out["D"] = {"name": "200일선 ±2% 띠", "mid": _per_bar(mid.dropna(), di, None, start),
+                    "hi": _per_bar((mid * 1.02).dropna(), di, None, start), "lo": _per_bar((mid * 0.98).dropna(), di, None, start)}
+    wk = technical.resample(df, "W-FRI")
+    out["W"] = {"name": "40주선 (약 200일)", "mid": _arr(wk.Close.rolling(40).mean(), 2)}
+    me = adj.resample("ME").last()
+    r_me = df.Close.resample("ME").last() / me
+    ma10 = me.rolling(10).mean() * r_me
+    ma10.index = ma10.index.to_period("M")                      # 월말이 주말이어도 그 달에 붙도록 달 단위로 맞춤
+    bars_m = technical.resample(df, "M").index.to_period("M")
+    out["M"] = {"name": "10개월선 (방어 구간 조건)", "mid": _arr(ma10.reindex(bars_m), 2)}
+    return out
+
+
 def candle_data(ctx, ta=None, frames=None, m=None, daily_years=5) -> dict:
     """캔들 차트 데이터 (candles.json). 일봉은 최근 daily_years년.
-    봉마다: 공포탐욕·VIX·주식채권 상관·고점 대비 하락률·SPY 대비 상대강도, 분석 선(채널·추세선·지지저항), 신호 표시."""
+    봉마다 아래 칸 보조지표, 분석 선(채널·추세선·지지저항), 판정선, 판정 신호·기타 신호 표시."""
     out = {}
     for t, df in ctx.ohlc.items():
         di = df.index
         start = di[-1] - pd.DateOffset(years=daily_years)
-        o = {"D": _bars(df[di >= start], None), "W": _bars(df, "W-FRI"), "M": _bars(df, "M"), "ind": {}, "ta": {}, "marks": {}}
+        o = {"D": _bars(df[di >= start], None), "W": _bars(df, "W-FRI"), "M": _bars(df, "M"),
+             "ind": {}, "ta": {}, "marks": {}, "vmarks": {}, "guide": {}}
         series = {}
         if m is not None:
-            series.update({"fg": m["fg"], "vix": m["vix"], "sbc": m["sbc"]})
+            series.update({"fg": m["fg"], "vix": m["vix"], "sbc": m["sbc"], "sahm": m["sahm"], "term": m["term"], "credit": m["credit"]})
+        f = (frames or {}).get(t)
         if ctx.has(t):
             lv = ctx.level(t)
             series["dd"] = (lv / lv.cummax() - 1) * 100
+            series["vol"] = lv.pct_change().rolling(20).std() * np.sqrt(252) * 100
             if t != "SPY" and ctx.has("SPY"):
                 rr = (lv / ctx.level("SPY").reindex(lv.index).ffill()).dropna()
                 series["rel"] = rr / rr.iloc[0] * 100
-        f = (frames or {}).get(t)
+        if f is not None:
+            series["d200"] = (f.base / f.ma200 - 1) * 100   # 2배 상품은 기초지수 기준
+        guide = _guide(ctx, t, df, f, di, start)
+        vev = _verdict_events(t, f) if f is not None else []
         for tf, rule in TF_RULE.items():
             st = start if tf == "D" else None
-            o["ind"][tf] = {k: _per_bar(v.dropna(), di, rule, st) for k, v in series.items() if v.notna().any()}
+            o["ind"][tf] = {k: _per_bar(v.dropna(), di, rule, st) for k, v in series.items()
+                            if isinstance(v, pd.Series) and v.notna().any()}
             tt = (ta or {}).get(t, {}).get("tfs", {}).get(tf)
             if tt:
                 o["ta"][tf] = tt.get("overlay", {})
             if f is not None:
                 o["marks"][tf] = _marks(f.reindex(di), di, rule, st)
+                o["vmarks"][tf] = _event_marks(vev, di, rule, st)
+            if tf in guide:
+                o["guide"][tf] = guide[tf]
         out[t] = o
     return out
 

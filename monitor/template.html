@@ -537,9 +537,24 @@ function drawRatios(){
 // ---------- 캔들 차트 (TradingView lightweight-charts) + 아래 보조지표 칸
 const LW = window.LightweightCharts;
 const TA = {t: (D.candleTickers || [])[0] || 'SPY'};
-const CH = {tf: 'D', type: 'candle', ma: {20: true, 60: true, 120: false}, ta: true, marks: true,
-            panes: {rsi: true, macd: false, fg: true, vix: false, dd: false, sbc: false, rel: false}};
-const PANES = [['rsi', 'RSI'], ['macd', 'MACD'], ['fg', '공포탐욕'], ['vix', 'VIX'], ['dd', '고점 대비'], ['sbc', '주식·채권 상관'], ['rel', 'SPY 대비 강도']];
+// 기본: 판정선·판정 신호를 차트에, 아래 칸은 판정에 쓰는 것(실업률 신호·주식채권 상관) + 2배 위험(변동성)
+const CH = {tf: 'D', type: 'candle', ma: {20: false, 60: false, 120: false}, guide: true, vm: true, ta: false, marks: false,
+            panes: {sahm: true, sbc: true, vol: true}};
+// [키, 이름, 색(팔레트 칸 또는 css 이름), 기준선들, 소수 자릿수, 판정에 쓰는지]
+const PANES = [
+  ['sahm', '실업률 신호', 7, [0.5], 2, true],
+  ['sbc', '주식·채권 상관', 6, [0, -0.3], 2, true],
+  ['vol', '변동성', 1, [20, 35], 0, false],
+  ['d200', '200일선 대비', 0, [2, -2], 1, true],
+  ['dd', '고점 대비', '--hot', [-10, -20, -30], 1, false],
+  ['fg', '공포탐욕', 4, [25, 75], 0, false],
+  ['vix', 'VIX', 7, [30], 1, false],
+  ['term', '장단기 금리차', 2, [0], 2, false],
+  ['credit', '신용 스프레드', 3, [], 2, false],
+  ['rsi', 'RSI', '--accent', [70, 30], 0, false],
+  ['macd', 'MACD', '--text2', [], 2, false],
+  ['rel', 'SPY 대비 강도', 2, [], 1, false],
+];
 const MA_COLOR = {20: 3, 60: 6, 120: 1};  // 팔레트 칸 번호
 let CANDLES = null, lwChart = null;
 
@@ -561,6 +576,7 @@ function rsi14(v){
 const tKey = t => typeof t === 'string' ? t : `${t.year}-${String(t.month).padStart(2, '0')}-${String(t.day).padStart(2, '0')}`;
 const fmt = v => v == null ? '-' : v.toFixed(2);
 const fmtVol = v => v >= 1e9 ? (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? (v / 1e3).toFixed(0) + 'K' : String(v);
+const paneColor = c => typeof c === 'number' ? pal()[c] : css(c);
 
 async function loadCandles(){
   try { CANDLES = await fetch('candles.json', {cache: 'no-cache'}).then(r => r.json()); }
@@ -576,21 +592,25 @@ function lwButtons(){
     b.onclick = () => { fn(); lwButtons(); drawLW(); }; box.appendChild(b);
   };
   tog(opt, CH.type === 'candle' ? '캔들 ⇄ 선' : '선 ⇄ 캔들', false, () => { CH.type = CH.type === 'candle' ? 'line' : 'candle'; });
-  [20, 60, 120].forEach(n => tog(opt, `${n}이평`, CH.ma[n], () => { CH.ma[n] = !CH.ma[n]; }));
+  tog(opt, '판정선', CH.guide, () => { CH.guide = !CH.guide; });
+  tog(opt, '판정 신호', CH.vm, () => { CH.vm = !CH.vm; });
   tog(opt, '분석선', CH.ta, () => { CH.ta = !CH.ta; });
-  tog(opt, '신호 표시', CH.marks, () => { CH.marks = !CH.marks; });
-  const pb = document.getElementById('lw-pane'); pb.innerHTML = '<span class="note">아래 칸:</span>';
-  PANES.forEach(([k, label]) => tog(pb, label, CH.panes[k], () => { CH.panes[k] = !CH.panes[k]; }));
+  tog(opt, '기타 신호', CH.marks, () => { CH.marks = !CH.marks; });
+  [20, 60, 120].forEach(n => tog(opt, `${n}이평`, CH.ma[n], () => { CH.ma[n] = !CH.ma[n]; }));
+  const pb = document.getElementById('lw-pane'); pb.innerHTML = '<span class="note">아래 칸 (★ 판정에 씀):</span>';
+  PANES.forEach(([k, label, , , , used]) => tog(pb, (used ? '★ ' : '') + label, CH.panes[k], () => { CH.panes[k] = !CH.panes[k]; }));
 }
 
 function drawLW(){
   if (!CANDLES || !LW) return;
+  const el = document.getElementById('lw');
+  // 숨겨진 탭 안에서 그리면 폭·높이가 0이라 칸 크기와 보이는 범위가 틀어진다 → 탭이 보일 때 다시 그림
+  if (!el.offsetParent || el.clientWidth === 0) return;
   const C = CANDLES[TA.t] || {}, bars = C[CH.tf] || [];
   if (lwChart){ lwChart.remove(); lwChart = null; }
-  const on = PANES.filter(([k]) => CH.panes[k] && (k === 'rsi' || k === 'macd' || ((C.ind || {})[CH.tf] || {})[k]));
-  const wrap = document.getElementById('lw-wrap');
-  wrap.style.height = (380 + 96 * on.length) + 'px';
-  const el = document.getElementById('lw');
+  const ind = (C.ind || {})[CH.tf] || {};
+  const on = PANES.filter(([k]) => CH.panes[k] && (k === 'rsi' || k === 'macd' || ind[k]));
+  document.getElementById('lw-wrap').style.height = (380 + 96 * on.length) + 'px';
   const up = css('--up'), down = css('--down');
   const chart = LW.createChart(el, {
     autoSize: true,
@@ -611,12 +631,25 @@ function drawLW(){
   chart.priceScale('vol').applyOptions({scaleMargins: {top: 0.82, bottom: 0}});
   vol.setData(bars.map(b => ({time: b[0], value: b[5], color: (b[4] >= b[1] ? up : down) + '55'})));
   const closes = bars.map(b => b[4]);
+  const lineOn = (vals, opts) => {
+    const s = chart.addSeries(LW.LineSeries, Object.assign({lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false}, opts));
+    s.setData(bars.map((b, i) => vals[i] == null ? {time: b[0]} : {time: b[0], value: vals[i]}));
+    return s;
+  };
+  // 판정선: 일봉 200일선 ±2% 띠, 주봉 40주선, 월봉 10개월선 (2배 상품은 기초지수 기준이라 없음)
+  const g = (C.guide || {})[CH.tf];
+  const guideVals = {};
+  if (CH.guide && g){
+    lineOn(g.mid, {color: css('--accent'), lineWidth: 2, lastValueVisible: true, title: CH.tf === 'D' ? '200일' : CH.tf === 'W' ? '40주' : '10개월'});
+    guideVals.mid = g.mid;
+    if (g.hi){ lineOn(g.hi, {color: css('--ok'), lineStyle: 2, lastValueVisible: true, title: '+2%'}); guideVals.hi = g.hi; }
+    if (g.lo){ lineOn(g.lo, {color: css('--warn'), lineStyle: 2, lastValueVisible: true, title: '−2%'}); }
+  }
   const maVals = {};
   [20, 60, 120].forEach(n => {
     if (!CH.ma[n]) return;
     const m = sma(closes, n); maVals[n] = m;
-    const s = chart.addSeries(LW.LineSeries, {color: pal()[MA_COLOR[n]], lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false});
-    s.setData(bars.map((b, i) => m[i] == null ? {time: b[0]} : {time: b[0], value: m[i]}));
+    lineOn(m, {color: pal()[MA_COLOR[n]]});
   });
   // 분석선: 패턴 윗선·아랫선(실선), 회귀 채널(점선), 지지·저항(가로선)
   const ov = (C.ta || {})[CH.tf];
@@ -631,46 +664,48 @@ function drawLW(){
     ov.levels.forEach(v => main.createPriceLine({price: v.price, color: v.side === '지지' ? css('--ok') : css('--hot'), lineWidth: 1, lineStyle: 1,
       axisLabelVisible: true, title: `${v.side} ${v.touch}`}));
   }
-  if (CH.marks && LW.createSeriesMarkers){
-    const col = {buy: css('--ok'), caution: css('--warn'), info: css('--text2')};
-    const mk = ((C.marks || {})[CH.tf] || []).map(m => ({time: m.time, position: m.position, shape: m.shape, color: col[m.kind], text: m.text}));
+  // 표시: 판정 신호(국면 전환·방어 구간) + 기타 신호(RSI·공포·과열·크로스·하락 단계)
+  if (LW.createSeriesMarkers){
+    const col = {buy: css('--ok'), caution: css('--warn'), info: css('--text2'), hot: css('--hot')};
+    const first = bars.length ? bars[0][0] : '';
+    const mk = [...(CH.vm ? ((C.vmarks || {})[CH.tf] || []) : []), ...(CH.marks ? ((C.marks || {})[CH.tf] || []) : [])]
+      .filter(m => m.time >= first).sort((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0)
+      .map(m => ({time: m.time, position: m.position, shape: m.shape, color: col[m.kind] || col.info, text: m.text}));
     try { LW.createSeriesMarkers(main, mk); } catch (e) {}
   }
   // 아래 칸들
-  const ind = (C.ind || {})[CH.tf] || {};
   const paneVals = {};
   const line = (pi, vals, color, opts) => {
     const s = chart.addSeries(LW.LineSeries, Object.assign({color, lineWidth: 1.5, priceLineVisible: false, lastValueVisible: true}, opts || {}), pi);
     s.setData(bars.map((b, i) => vals[i] == null ? {time: b[0]} : {time: b[0], value: vals[i]}));
     return s;
   };
-  on.forEach(([k, label], j) => {
+  on.forEach(([k, label, color, refs, nd], j) => {
     const pi = j + 1;
-    let vals;
+    let vals, s;
     if (k === 'rsi'){
       vals = rsi14(closes);
-      const s = line(pi, vals, css('--accent'));
-      [70, 30].forEach(p => s.createPriceLine({price: p, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false}));
+      s = line(pi, vals, paneColor(color));
     } else if (k === 'macd'){
       const e12 = ema(closes, 12), e26 = ema(closes, 26), m = e12.map((x, i) => x - e26[i]), sig = ema(m, 9);
       vals = m.map((x, i) => x - sig[i]);
       const h = chart.addSeries(LW.HistogramSeries, {priceLineVisible: false, lastValueVisible: false}, pi);
       h.setData(bars.map((b, i) => ({time: b[0], value: vals[i], color: (vals[i] >= 0 ? up : down) + '99'})));
-      line(pi, m, css('--text2'), {lineWidth: 1});
+      s = line(pi, m, paneColor(color), {lineWidth: 1});
     } else {
       vals = ind[k] || [];
-      const color = {fg: pal()[4], vix: pal()[7], dd: css('--hot'), sbc: pal()[6], rel: pal()[2]}[k];
-      const s = line(pi, vals, color);
-      if (k === 'fg') [25, 75].forEach(p => s.createPriceLine({price: p, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false}));
-      if (k === 'vix') s.createPriceLine({price: 30, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false});
-      if (k === 'sbc') [0, -0.3].forEach(p => s.createPriceLine({price: p, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false}));
-      if (k === 'dd') [-10, -20, -30].forEach(p => s.createPriceLine({price: p, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false}));
+      s = line(pi, vals, paneColor(color), {title: label});
     }
-    paneVals[label] = vals;
+    refs.forEach(p => s.createPriceLine({price: p, color: css('--muted'), lineWidth: 1, lineStyle: 2, axisLabelVisible: false}));
+    paneVals[k] = [label, vals, nd];
   });
-  try { chart.panes().forEach((p, i) => { if (i > 0) p.setHeight(88); }); } catch (e) {}
   const n = bars.length, show = {D: 160, W: 156, M: 180}[CH.tf];
-  if (n) chart.timeScale().setVisibleLogicalRange({from: Math.max(0, n - show), to: n + 2});
+  const fit = () => {
+    try { chart.panes().forEach((p, i) => p.setStretchFactor(i === 0 ? 4.3 : 1)); } catch (e) {}  // 가격 칸 : 아래 칸 = 4.3 : 1
+    if (n) chart.timeScale().setVisibleLogicalRange({from: Math.max(0, n - show), to: n + 2});
+  };
+  fit();
+  requestAnimationFrame(() => requestAnimationFrame(fit));  // 크기가 자리 잡은 뒤 칸 높이와 보이는 범위를 다시 맞춤
   // 범례: 십자선이 있으면 그 봉, 없으면 마지막 봉
   const idx = new Map(bars.map((b, i) => [b[0], i]));
   const tfName = {D: '일봉', W: '주봉', M: '월봉'}[CH.tf];
@@ -678,19 +713,25 @@ function drawLW(){
     const b = bars[i], box = document.getElementById('lw-legend');
     if (!b) { box.textContent = ''; return; }
     const prev = i > 0 ? bars[i - 1][4] : b[1], chg = (b[4] / prev - 1) * 100;
+    const gd = guideVals.mid && guideVals.mid[i] != null ? ` · ${CH.tf === 'D' ? '200일선' : CH.tf === 'W' ? '40주선' : '10개월선'} ${fmt(guideVals.mid[i])}` : '';
     const mas = Object.keys(maVals).map(k => `${k}이평 ${fmt(maVals[k][i])}`).join(' · ');
-    const pv = Object.entries(paneVals).map(([k, v]) => `${k} ${v[i] == null ? '-' : v[i].toFixed(k === '주식·채권 상관' ? 2 : 1)}`).join(' · ');
+    const pv = Object.values(paneVals).map(([lab, v, nd]) => `${lab} ${v[i] == null ? '-' : v[i].toFixed(nd)}`).join(' · ');
     box.innerHTML =
       `<b>${TA.t}</b> ${tfName} ${b[0]}<br>시 ${fmt(b[1])} 고 ${fmt(b[2])} 저 ${fmt(b[3])} 종 ` +
-      `<b style="color:${chg >= 0 ? up : down}">${fmt(b[4])} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)</b>` +
+      `<b style="color:${chg >= 0 ? up : down}">${fmt(b[4])} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%)</b>${gd}` +
       `<br>거래량 ${fmtVol(b[5])}${mas ? ' · ' + mas : ''}${pv ? '<br>' + pv : ''}`;
   };
   chart.subscribeCrosshairMove(p => legend(p && p.time != null ? idx.get(tKey(p.time)) : n - 1));
   legend(n - 1);
   const notes = [];
   if (CH.tf === 'D') notes.push('일봉은 최근 5년, 주봉·월봉은 상장 이후 전체.');
-  if (CH.ta && ov) notes.push('주황 실선: 고점·저점을 이은 추세선(패턴), 회색 점선: 회귀 채널(±2표준편차), 가로선: 가까운 지지(초록)·저항(빨강), 숫자는 닿은 횟수.');
-  if (CH.marks) notes.push('표시: ▲RSI<30 과매도, ●공포 극단적 공포, ●과열, ■ −10/−20/−30% 하락 단계 도달, GC/DC 골든·데드크로스.');
+  if (CH.guide && g) notes.push(CH.tf === 'D' ? '파란 선: 200일선, 초록·노랑 점선: ±2% 띠 (위 점선을 넘으면 상승 국면, 아래 점선을 깨면 하락 국면).'
+    : CH.tf === 'M' ? '파란 선: 10개월선 (월말 종가가 이 아래 + 실업률 신호 켜짐이면 방어 구간).' : '파란 선: 40주선 (200일선과 비슷, 참고).');
+  if (CH.guide && !g && ['SSO', 'QLD'].includes(TA.t)) notes.push(`2배 상품 판정은 기초지수(${TA.t === 'SSO' ? 'SPY' : 'QQQ'})의 200일선으로 정하므로 판정선은 그 차트에서 보세요. 아래 '200일선 대비' 칸은 기초지수 기준입니다.`);
+  if (CH.vm) notes.push('판정 신호: ▲ 상승 국면 시작, ▼ 하락 국면 시작, ■ 방어 구간 켜짐·해제.');
+  if (CH.ta && ov) notes.push('분석선: 주황 실선 추세선(패턴), 회색 점선 회귀 채널, 가로선 지지(초록)·저항(빨강).');
+  if (CH.marks) notes.push('기타 신호: ▲RSI<30, ●공포, ●과열, ■ −10/−20/−30% 하락 단계, GC/DC 골든·데드크로스.');
+  notes.push('아래 칸 ★는 판정에 쓰는 지표(실업률 신호 0.5, 주식·채권 상관 −0.3·0, 200일선 대비 ±2%가 기준선).');
   document.getElementById('lw-note').textContent = notes.join(' ');
   lwChart = chart;
 }
@@ -730,7 +771,7 @@ function showTab(id){
   document.querySelectorAll('.tab').forEach(t => t.hidden = t.id !== 'tab-' + id);
   // 숨겨져 있던 Plotly 차트는 폭이 0이라 다시 맞춘다
   document.querySelectorAll('#tab-' + id + ' .js-plotly-plot').forEach(gd => { try { Plotly.Plots.resize(gd); } catch (_) {} });
-  if (id === 'ta' && !lwChart) drawLW();
+  if (id === 'ta') requestAnimationFrame(() => drawLW());  // 숨겨져 있던 동안엔 그리지 않으므로 보일 때 그림
   try { localStorage.setItem('mm-tab', id); } catch (_) {}
   scrollTo(0, 0);
 }

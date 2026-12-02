@@ -342,7 +342,7 @@ def my_rules_card(ctx, cfg):
     except KeyError:
         pass
     c = card(cfg["title"], "참고용", "", "na", "새 판정에서는 쓰지 않습니다(바로 투자보다 수익이 낮았음).", None)
-    return _gauge(c, "내 규칙", rows, fold=True)
+    return _gauge(c, "내 규칙", rows)
 
 
 TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite, macro_env,
