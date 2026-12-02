@@ -121,6 +121,10 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 .legend{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text2);margin:0 0 10px;padding:6px 10px;border:1px solid var(--line);border-radius:8px}  /* '색 뜻' 제목과 항목을 한 줄씩 */
 .legend span{display:inline-flex;align-items:flex-start;gap:5px}
 .legend i{flex:0 0 10px;width:10px;height:10px;margin-top:4px;border-radius:50%;display:inline-block}  /* 글이 줄바뀜돼도 동그라미가 눌리지 않게 */
+.legend .shape{font-style:normal;flex:0 0 12px;text-align:center;color:var(--text2)}
+.legend .lnote{display:block;color:var(--muted)}
+.legend .lc{align-items:center}  /* '곧 바뀔 수 있음' 칩과 옆 설명을 같은 높이로 */
+.legend .lc .chip{margin:0;flex:0 0 auto}
 .tbl.fit table{min-width:0}
 .tbl.fit td{font-size:12px}
 .tbl.fit th{white-space:nowrap;font-size:12px}
@@ -183,12 +187,13 @@ details.card.fold[open] > summary{margin-bottom:6px}
 
 <section id="s-cards"><h2>나만의 보조지표</h2>
   <p class="sub">위 <b>판정 계기판</b> 4개는 오늘의 판단을 실제로 바꾸는 입력입니다. 바뀌려면 얼마나 움직여야 하는지와 바뀌면 무엇이 달라지는지를 같이 보여 줍니다. 아래 <b>시장 분위기</b>는 참고(판정에 안 씀)입니다.</p>
-  <div class="legend"><b>색 뜻</b>
-    <span><i style="background:var(--ok)"></i>초록: 보유·운용 쪽, 문제 없음</span>
-    <span><i style="background:var(--warn)"></i>노랑: 주의 (하락 국면, 조건 하나 켜짐 등)</span>
-    <span><i style="background:var(--hot)"></i>빨강: 방어 구간 켜짐 · 극단적 상태</span>
-    <span><i style="background:var(--na)"></i>회색: 중립·자료 없음</span>
-    <span><span class="chip n">곧 바뀔 수 있음</span> 전환 기준까지 2% 안</span></div>
+  <div class="legend"><b>색·모양 뜻</b>
+    <span class="lnote">카드 값 옆 배지의 색과 모양(●▲◆○)은 같은 뜻입니다. 색을 구분하기 어려울 때 모양으로 봅니다.</span>
+    <span><i style="background:var(--ok)"></i><em class="shape">●</em>초록: 보유·운용 쪽, 문제 없음</span>
+    <span><i style="background:var(--warn)"></i><em class="shape">▲</em>노랑: 주의 (하락 국면, 조건 하나 켜짐 등)</span>
+    <span><i style="background:var(--hot)"></i><em class="shape">◆</em>빨강: 방어 구간 켜짐 · 극단적 상태</span>
+    <span><i style="background:var(--na)"></i><em class="shape">○</em>회색: 중립·자료 없음</span>
+    <span class="lc"><span class="chip n">곧 바뀔 수 있음</span>전환 기준까지 2% 안</span></div>
   <div id="cards"></div></section>
 
 <section id="s-fg">
