@@ -129,6 +129,10 @@ details summary{cursor:pointer;color:var(--text2);font-size:13px;margin-top:6px}
 .tbl.fit td{font-size:12px}
 .tbl.fit th{white-space:nowrap;font-size:12px}
 .tbl.fit td.r{white-space:nowrap}
+/* 신호 표: 머리글·숫자는 한 줄로, 신호 이름 칸은 왼쪽에 고정해 옆으로 넘겨도 보이게 */
+.tbl.sig table{min-width:0;font-size:12px}
+.tbl.sig th,.tbl.sig td.r{white-space:nowrap}
+.tbl.sig th:first-child,.tbl.sig td:first-child{position:sticky;left:0;z-index:1;background:var(--surface);min-width:92px;max-width:118px}
 #macro td.r{white-space:nowrap}
 .ch{font-size:15px;margin:14px 0 6px}
 .card.near{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn) inset}
@@ -1042,15 +1046,15 @@ const DOC = {t: 'SPY'};
 function sigTable(t){
   const rows = (D.judge && D.judge.signals[t]) || [];
   const cell = (s, h) => s[h] ? `<td class="r">${sgn(s[h].mean)}%<br><span class="note">${sgn(s[h].bmean)}%</span></td><td class="r ${s[h].win - s[h].bwin >= 5 ? 'up' : s[h].win - s[h].bwin <= -5 ? 'dn' : ''}">${s[h].win}%<br><span class="note">${s[h].bwin}%</span></td>` : '<td>-</td><td>-</td>';
-  return `<div class="tbl"><table><tr><th>신호</th><th class="r">사례</th><th class="r">3개월 평균<br><span class="note">평소</span></th><th class="r">3개월 오른 비율<br><span class="note">평소</span></th><th class="r">12개월 평균</th><th class="r">12개월 오른 비율</th><th class="r">3개월 중 최악<br><span class="note">보통/나쁠 때</span></th></tr>
+  return `<div class="tbl sig"><table><tr><th>신호</th><th class="r">사례</th><th class="r">3개월 평균</th><th class="r">3개월 상승</th><th class="r">1년 평균</th><th class="r">1년 상승</th><th class="r">3개월 최악</th></tr>
     ${rows.map(s => `<tr><td>${s.on ? '● ' : ''}${esc(s.name)}</td><td class="r">${s.eps}</td>${cell(s, '63')}${cell(s, '252')}<td class="r">${s.worst ? s.worst.med + '% / ' + s.worst.p10 + '%' : '-'}</td></tr>`).join('')}</table></div>
-    <p class="note">● 오늘 켜진 신호. 초록은 오른 비율이 평소보다 5%p 넘게 높았던 것, 빨강은 5%p 넘게 낮았던 것. 사례는 붙어 있는 날을 하나로 센 독립 사례 수(적을수록 우연일 수 있음). 2배 상품은 기초지수 신호로 2배 상품 수익을 쟀습니다. 공포탐욕이 들어간 신호의 '평소'는 공포탐욕 자료가 있는 2011년 이후 기준입니다.</p>`;
+    <p class="note">각 칸 아래 작은 숫자는 '평소'(신호와 상관없이 모든 날). '상승'은 그 기간 뒤 오른 비율, '3개월 최악'은 3개월 안 가장 깊은 낙폭의 보통(중앙값) / 나쁠 때(하위 10%). 표가 넓으면 옆으로 넘기면 되고, 신호 이름은 왼쪽에 고정됩니다.<br>● 오늘 켜진 신호. 초록은 오른 비율이 평소보다 5%p 넘게 높았던 것, 빨강은 5%p 넘게 낮았던 것. 사례는 붙어 있는 날을 하나로 센 독립 사례 수(적을수록 우연일 수 있음). 2배 상품은 기초지수 신호로 2배 상품 수익을 쟀습니다. 공포탐욕이 들어간 신호의 '평소'는 공포탐욕 자료가 있는 2011년 이후 기준입니다.</p>`;
 }
 function patTable(){
   const P = D.pstats || {};
   return Object.entries(P).map(([grp, byTf]) => Object.entries(byTf || {}).map(([tf, st]) => !st || !st.rows ? '' : `
     <h3>${esc(grp)} · ${tf === 'W' ? '주봉' : '일봉'} (판정 뒤 ${st.fwd}${tf === 'W' ? '주' : '거래일'} 결과, 평소 평균 ${sgn(st.base.mean)}% · 오른 비율 ${st.base.win}%)</h3>
-    <div class="tbl"><table><tr><th>모양</th><th class="r">사례</th><th class="r">평균</th><th class="r">오른 비율</th></tr>
+    <div class="tbl fit"><table><tr><th>모양</th><th class="r">사례</th><th class="r">평균</th><th class="r">오른 비율</th></tr>
     ${st.rows.filter(r => r.eps >= 5).map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.eps}</td><td class="r">${sgn(r.mean)}%</td><td class="r ${r.win - st.base.win >= 7 ? 'up' : r.win - st.base.win <= -7 ? 'dn' : ''}">${r.win}%</td></tr>`).join('')}</table></div>`).join('')).join('');
 }
 function btTable(){
