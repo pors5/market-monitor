@@ -38,11 +38,11 @@ def _cached(name: str, fetch, max_age_h: float) -> pd.DataFrame:
         df = fetch()
         if df is None or df.empty:
             raise ValueError("빈 데이터")
-        # 지난 캐시와 합친다 (최근 몇 년만 주는 출처여도 이력이 쌓이게, 새 값이 우선)
+        # 지난 캐시와 합친다 (최근 몇 년만 주는 출처여도 이력이 쌓이게). 새 값이 우선이고,
+        # 새로 받은 쪽이 빈 칸(이번에 한 종목만 못 받은 경우 등)이면 캐시 값을 남긴다
         old = _read_cache(name)
         if old is not None and not old.empty and list(old.columns) == list(df.columns):
-            df = pd.concat([old, df])
-            df = df[~df.index.duplicated(keep="last")].sort_index()
+            df = df.combine_first(old).reindex(columns=df.columns).sort_index()
         df.to_csv(p)
         return df
     except Exception as e:  # 네트워크·형식 오류 모두 캐시로 대체
@@ -62,6 +62,21 @@ def _get(url: str, timeout: float = 30, tries: int = 1) -> str:
             if k == tries - 1:
                 raise
             time.sleep(5 * (k + 1))
+
+
+US_CLOSE_DONE = 16 * 60 + 30  # 뉴욕 16:30 (장 마감 16:00 뒤 종가가 자리 잡는 시간)
+
+
+def drop_partial(df: pd.DataFrame, now: pd.Timestamp | None = None) -> pd.DataFrame:
+    """미국 장중에 받으면 오늘 줄은 아직 종가가 아니라 장중 가격이다. 판정·알림은 종가 기준이므로 뺀다.
+    (서머타임 때 22:45 KST 실행은 장 시작 15분 뒤라 그날 가격이 섞인다)"""
+    if df.empty:
+        return df
+    now = now if now is not None else pd.Timestamp.now(tz="America/New_York")
+    today = pd.Timestamp(now.date())
+    if df.index[-1].normalize() == today and now.hour * 60 + now.minute < US_CLOSE_DONE:
+        return df.iloc[:-1]
+    return df
 
 
 def _yahoo_once(yf, symbols: list[str], start: str) -> pd.DataFrame:
@@ -89,7 +104,7 @@ def fetch_yahoo(tickers: dict[str, str], start: str) -> pd.DataFrame:
     inv = {v: k for k, v in tickers.items()}
     df = raw.rename(columns=inv).reindex(columns=list(tickers))
     df.index = pd.to_datetime(df.index).tz_localize(None)
-    return df.dropna(how="all")
+    return drop_partial(df.dropna(how="all"))
 
 
 # FRED 가 막혔을 때 쓰는 대체 출처 (키 불필요). GitHub 서버에서는 FRED 가 자주 막힌다.
@@ -128,6 +143,7 @@ def _yahoo_yield(series_id: str) -> pd.Series:
         df.columns = df.columns.get_level_values(0)
     s = df["Close"].dropna()
     s.index = pd.to_datetime(s.index).tz_localize(None)
+    s = drop_partial(s.to_frame()).iloc[:, 0]
     if series_id == "DGS3MO":
         d = s / 100
         s = 365 * d / (360 - 91 * d) * 100
@@ -218,7 +234,7 @@ def fetch_ohlc(symbol: str, start: str) -> pd.DataFrame:
             df = df[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
             if not df.empty:
                 df.index = pd.to_datetime(df.index).tz_localize(None)
-                return df
+                return drop_partial(df)
         except Exception as e:
             print(f"[경고] {symbol} 캔들 받기 재시도 ({e})")
         time.sleep(2 * (k + 1))

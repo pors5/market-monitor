@@ -280,21 +280,32 @@ def hedge_gauge(ctx, cfg):
 
 
 def mood_card(ctx, cfg):
-    """심리: 공포탐욕 + VIX + 공포 종합(z점수). 판정에 안 씀."""
+    """심리: 공포탐욕 + VIX + 공포 종합(z점수). 판정에 안 씀.
+    큰 글씨는 CNN 구간 이름(예: 29 → 공포). 빨강은 극단적 공포(공포탐욕 25 미만 또는 VIX 30 초과), 노랑은 극단적 탐욕(75 초과)."""
+    from .signals import fg_name, mood_name
     rows = []
-    fg = ctx.level("FEAR_GREED").iloc[-1] if ctx.has("FEAR_GREED") else None
-    vix = ctx.level("VIX").iloc[-1] if ctx.has("VIX") else None
+
+    def on_verdict_day(n):
+        # 판정·'오늘의 판단' 요약과 같은 날(SPY 마지막 거래일) 값. VIX는 미국 휴장일에도 값이 찍혀 날짜가 어긋날 수 있다
+        if not ctx.has(n):
+            return None
+        s = ctx.level(n)
+        if ctx.has("SPY"):
+            s = s.reindex(ctx.level("SPY").index, method="ffill", limit=5)
+        v = s.iloc[-1]
+        return None if v != v else float(v)
+
+    fg, vix = on_verdict_day("FEAR_GREED"), on_verdict_day("VIX")
     if fg is not None:
-        band = "극단적 공포" if fg < 25 else "공포" if fg < 45 else "중립" if fg <= 55 else "탐욕" if fg <= 75 else "극단적 탐욕"
-        rows.append(["공포탐욕지수", f"{fg:.0f}", band + " (25 미만 극단적 공포, 75 초과 극단적 탐욕)"])
+        rows.append(["공포탐욕지수", f"{fg:.0f}", fg_name(fg) + " (25 미만 극단적 공포, 75 초과 극단적 탐욕)"])
     if vix is not None:
         rows.append(["VIX", f"{vix:.1f}", "30 넘으면 공포 국면"])
     z = zscore_composite(ctx, {"title": "", "window": 756, "components": cfg.get("components", [
         {"series": "VIX", "sign": 1}, {"series": "BAMLH0A0HYM2", "sign": 1}, {"series": "FEAR_GREED", "sign": -1}])})
     rows.append(["공포 종합 (3년 대비 z점수)", z["value"], "+1 이상 공포, −1 이하 탐욕"])
     fear = (fg is not None and fg < 25) or (vix is not None and vix > 30)
-    greed = fg is not None and fg > 75
-    st, tone = ("극단적 공포", "hot") if fear else ("과열", "warn") if greed else ("보통", "ok")
+    st = mood_name(fg, vix, fear, False)
+    tone = "hot" if fear else "warn" if fg is not None and fg > 75 else ("ok" if st == "중립" else "na")
     c = card(cfg["title"], st, "", tone, "", z["spark"])
     return _gauge(c, "참고", rows)
 

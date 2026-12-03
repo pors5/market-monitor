@@ -5,3 +5,6 @@ __pycache__/
 secrets/
 data/cache/
 site/
+
+# 텔레그램 전송 실패 표시 (Actions 실행 중에만 생김)
+alert_failed.txt

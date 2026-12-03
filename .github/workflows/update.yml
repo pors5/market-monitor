@@ -64,21 +64,29 @@ jobs:
             git init -q -b gh-pages
             git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
           else
-            git checkout -q -B gh-pages
+            # 지난 기록은 어디에도 쓰지 않으므로, 매번 부모 없는 커밋 하나로 바꿔 올린다
+            # (실행마다 1~4MB 파일이 기록에 쌓여 저장소가 계속 커지는 것을 막는다)
+            git checkout -q --orphan gh-pages-new
           fi
           # 저장소를 만든 뒤에 설정해야 이 저장소에 들어간다
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           touch .nojekyll
           git add -A
-          if git diff --cached --quiet; then
+          if git rev-parse -q --verify origin/gh-pages >/dev/null && git diff --cached --quiet origin/gh-pages; then
             echo "바뀐 내용 없음"; exit 0
           fi
           git commit -q -m "update $(date -u +%F_%H%M)"
           git push -q origin HEAD:gh-pages --force
           echo "gh-pages 에 올림"
 
-      # 앞 단계(데이터·계산·올리기) 중 하나라도 실패하면 텔레그램으로 알린다 (조용히 멈추지 않게)
+      # 텔레그램이 알림을 받지 않았으면(토큰 오류·텔레그램 장애) 페이지를 올린 뒤 실행을 실패로 남긴다 → GitHub 실패 메일.
+      # 못 보낸 알림은 알림 기록을 되돌려 두었으므로 다음 실행에서 다시 보낸다 (monitor/run.py send_alerts)
+      - name: 알림 전송 확인
+        run: |
+          if [ -f alert_failed.txt ]; then echo "텔레그램 알림 전송 실패 → 다음 실행에서 다시 보냄"; exit 1; fi
+
+      # 앞 단계(데이터·계산·올리기·알림) 중 하나라도 실패하면 텔레그램으로 알린다 (조용히 멈추지 않게)
       - name: 실패 알림
         if: failure()
         env:
@@ -87,6 +95,11 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then echo "텔레그램 설정 없음"; exit 0; fi
+          if [ -f alert_failed.txt ]; then
+            text="⚠️ 마켓 모니터 알림 전송 실패. 페이지는 갱신됐고, 못 보낸 알림은 다음 실행에서 다시 보냅니다. 로그: ${RUN_URL}"
+          else
+            text="❌ 마켓 모니터 실행 실패. 이번 갱신과 알림이 빠졌습니다. 로그: ${RUN_URL}"
+          fi
           curl -s -o /dev/null "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-            --data-urlencode "text=❌ 마켓 모니터 실행 실패. 이번 갱신과 알림이 빠졌습니다. 로그: ${RUN_URL}"
+            --data-urlencode "text=${text}"

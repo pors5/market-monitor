@@ -462,3 +462,115 @@ def test_stale_prices_detected():
     assert "stale" in probs
     probs = alerts.health(ctx, {"combine": {"rows": [1]}}, _kst(px.index[-1] + pd.Timedelta(days=1)), ["SPY"])
     assert "stale" not in probs
+
+
+# ---------- 2026-12-04 점검에서 고친 것들
+def test_drop_partial_removes_todays_intraday_row():
+    from monitor.data import drop_partial
+    df = pd.DataFrame({"SPY": [1.0, 2.0, 3.0]}, index=pd.to_datetime(["2026-07-08", "2026-07-09", "2026-07-10"]))
+    ny = lambda s: pd.Timestamp(s, tz="America/New_York")
+    assert len(drop_partial(df, ny("2026-07-10 09:45"))) == 2      # 서머타임 밤 실행: 장 시작 15분 뒤 → 오늘 줄 뺌
+    assert len(drop_partial(df, ny("2026-07-10 17:30"))) == 3      # 장 마감 뒤 → 그대로
+    assert len(drop_partial(df, ny("2026-07-11 08:00"))) == 3      # 다음 날 → 그대로
+
+
+def test_cache_merge_keeps_old_values_when_one_ticker_fails(tmp_path, monkeypatch):
+    from monitor import data as dmod
+    monkeypatch.setattr(dmod, "CACHE", tmp_path)
+    idx = pd.to_datetime(["2026-01-02", "2026-01-05"])
+    old = pd.DataFrame({"A": [1.0, 2.0], "B": [10.0, 20.0]}, index=idx)
+    old.to_csv(tmp_path / "prices.csv")
+    import os, time
+    os.utime(tmp_path / "prices.csv", (time.time() - 10 * 3600,) * 2)  # 캐시가 오래돼서 새로 받게
+    new = pd.DataFrame({"A": [1.5, 2.5, 3.5], "B": [np.nan] * 3}, index=pd.to_datetime(["2026-01-02", "2026-01-05", "2026-01-06"]))
+    got = dmod._cached("prices", lambda: new, max_age_h=3)
+    assert got.loc["2026-01-05", "A"] == 2.5            # 새 값이 우선
+    assert got.loc["2026-01-05", "B"] == 20.0           # 이번에 못 받은 종목은 캐시 값 유지 (예전엔 빈 칸으로 덮였음)
+    assert got.loc["2026-01-06", "A"] == 3.5
+
+
+def test_telegram_chunks_stay_under_limit():
+    msgs = ["가" * 1500, "나" * 1500, "다" * 1500, "라" * 5000]
+    parts = alerts.chunk_messages(msgs, "https://example.org/", limit=3900)
+    assert all(len(p) <= 3900 for p in parts)
+    assert parts[-1].endswith("https://example.org/")
+    joined = "".join(parts)
+    assert joined.count("가") == 1500 and joined.count("다") == 1500   # 알림 하나는 쪼개지 않음
+    assert alerts.chunk_messages(["짧음"], "링크") == ["짧음\n\n링크"]
+
+
+def _m10_ctx(end, last_px=None):
+    days = pd.bdate_range("2019-01-01", end)
+    px = pd.Series(np.linspace(100, 150, len(days)), index=days)
+    june = days >= "2021-06-01"
+    px[june] = np.linspace(148, 118, june.sum())          # 6월에 급락 → 10개월선 아래로
+    if last_px is not None:
+        px.iloc[-1] = last_px
+    return Ctx(prices=pd.DataFrame({"SPY": px}), fred={}, rules=RULES)
+
+
+def test_month_end_m10_cancel_and_final_day():
+    now = _kst("2021-06-29")
+    s0, _, _ = _watch({"verdict": {}}, _m10_ctx("2021-06-28"), now)
+    s0["watch"]["m10_sent"] = {}
+    s1, _, r1 = _watch(s0, _m10_ctx("2021-06-28"), now)
+    assert any(m.startswith("📅 SPY 이번 달을 지금 가격으로 마치면 10개월선 아래") for m in r1)
+    s2, _, r2 = _watch(s1, _m10_ctx("2021-06-28", 150.0), now)       # 다시 선 위로 → 앞선 예고 취소
+    assert any(m.startswith("📅 SPY 다시 10개월선 위") and "지금 가격으로는 해당 없습니다" in m for m in r2)
+    _, _, r3 = _watch(s2, _m10_ctx("2021-06-28", 150.0), now)
+    assert not any(m.startswith("📅") for m in r3)                    # 같은 상태면 조용
+    # 마지막 거래일(6/30, 수) 종가가 나온 뒤 = 한국 7/1 아침: '이번 달·오늘'이 아니라 날짜로, 확정 문구
+    s4, _, _ = _watch({"verdict": {}}, _m10_ctx("2021-06-30"), _kst("2021-07-01"))
+    s4["watch"]["m10_sent"] = {}
+    _, _, r5 = _watch(s4, _m10_ctx("2021-06-30"), _kst("2021-07-01"))
+    assert any(m.startswith("📅 SPY 6월 마지막 거래일(06/30) 종가로 10개월선 아래 마감") for m in r5)
+
+
+def test_trading_days_left_skips_month_end_holiday():
+    assert alerts._bdays_left_in_month(pd.Timestamp("2021-06-28")) == 2
+    assert alerts._bdays_left_in_month(pd.Timestamp("2021-06-30")) == 0
+    assert alerts._bdays_left_in_month(pd.Timestamp("2027-05-27")) == 1   # 5/31(월)은 메모리얼 데이 휴장
+    assert alerts._bdays_left_in_month(pd.Timestamp("2027-05-28")) == 0   # → 5/28(금)이 5월 마지막 거래일
+
+
+def test_mood_name_uses_cnn_bands():
+    from monitor.signals import fg_name, mood_name
+    assert fg_name(29) == "공포" and fg_name(50) == "중립" and fg_name(80) == "극단적 탐욕"
+    assert mood_name(29, 19, False, False) == "공포"          # 예전엔 '보통'으로 표시돼 카드 안 다른 줄과 어긋났음
+    assert mood_name(20, 19, True, False) == "극단적 공포"
+    assert mood_name(40, 33, True, False) == "공포 (VIX 30 초과)"
+    assert mood_name(80, 12, False, True) == "과열"
+
+
+def test_mood_card_reads_verdict_day_not_holiday_vix():
+    import json
+    days = pd.bdate_range("2023-01-02", periods=300)
+    extra = days[-1] + pd.Timedelta(days=1)                 # SPY 가 없는 날(미국 휴장일 등)에 찍힌 VIX
+    spy = pd.Series(np.linspace(100, 120, 300), index=days)
+    vix = pd.concat([pd.Series(20.0, index=days), pd.Series([35.0], index=[extra])])
+    ctx = Ctx(prices=pd.DataFrame({"SPY": spy, "VIX": vix}), fred={}, rules=RULES)
+    out = json.dumps(indicators.mood_card(ctx, {"title": "심리"}), ensure_ascii=False)
+    assert '"20.0"' in out and '"35.0"' not in out and "VIX 30 초과" not in out
+
+
+def test_failed_telegram_keeps_previous_state_for_retry(tmp_path, monkeypatch):
+    from monitor import run as runmod
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "x")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "y")
+    def down(*a, **k):
+        raise OSError("telegram down")
+    monkeypatch.setattr(alerts.urllib.request, "urlopen", down)
+    sp = tmp_path / "state.json"
+    sp.write_text('{"new": 1}', encoding="utf-8")
+    assert runmod.send_alerts(["🟡 SPY 바뀜"], sp, '{"old": 1}') is False
+    assert sp.read_text(encoding="utf-8") == '{"old": 1}'           # 다음 실행이 같은 알림을 다시 만들어 보내게
+    assert (tmp_path / "alert_failed.txt").exists()                  # 워크플로가 올린 뒤 실행을 실패로 남기게
+    # 보내기 성공, 또는 텔레그램 설정 없음(로컬) → 새 기록 그대로, 표시 없음
+    (tmp_path / "alert_failed.txt").unlink()
+    monkeypatch.setattr(alerts.urllib.request, "urlopen", lambda *a, **k: None)
+    sp.write_text('{"new": 2}', encoding="utf-8")
+    assert runmod.send_alerts(["🟢 SPY"], sp, '{"old": 1}') is True
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN")
+    assert runmod.send_alerts(["🟢 SPY"], sp, '{"old": 1}') is True
+    assert sp.read_text(encoding="utf-8") == '{"new": 2}' and not (tmp_path / "alert_failed.txt").exists()

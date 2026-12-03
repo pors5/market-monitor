@@ -369,9 +369,12 @@ def macro_table(ctx):
                          "chg": "", "date": ""})
             continue
         prev = s.loc[:s.index[-1] - pd.Timedelta(days=30)]
-        if n in ctx.diff_series:
+        if n == "FEAR_GREED":  # 0~100 점수라 % 가 아니라 '점'
+            chg = f"{(s.iloc[-1] - prev.iloc[-1]):+.0f}점" if len(prev) else ""
+            val = f"{s.iloc[-1]:.0f}"
+        elif n in ctx.diff_series:
             chg = f"{(s.iloc[-1] - prev.iloc[-1]):+.2f}%p" if len(prev) else ""
-            val = f"{s.iloc[-1]:.2f}%" if n != "FEAR_GREED" else f"{s.iloc[-1]:.0f}"
+            val = f"{s.iloc[-1]:.2f}%"
         else:
             chg = f"{(s.iloc[-1] / prev.iloc[-1] - 1) * 100:+.1f}%" if len(prev) else ""
             val = f"{s.iloc[-1]:,.2f}"

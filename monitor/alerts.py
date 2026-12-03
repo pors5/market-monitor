@@ -11,6 +11,7 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+from pandas.tseries.holiday import AbstractHolidayCalendar, GoodFriday, USMemorialDay
 
 from .data import monthly
 
@@ -96,18 +97,47 @@ def diff(prev: dict | None, new: dict, ctx, rule_results: list[dict], rules_cfg:
     return msgs
 
 
-def send_telegram(msgs: list[str], page_url: str | None = None) -> None:
-    """TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID 환경변수가 없으면 화면에만 찍는다."""
+TG_LIMIT = 3900  # 텔레그램 메시지 한 통 최대 4096자. 넘으면 전송이 거절되므로 나눠 보낸다
+
+
+def chunk_messages(msgs: list[str], tail: str = "", limit: int = TG_LIMIT) -> list[str]:
+    """알림들을 한 통 limit 자 안으로 묶는다 (알림 하나는 쪼개지 않고, 너무 길면 자른다). tail 은 마지막 통 끝에."""
+    out, cur = [], ""
+    for m in msgs:
+        m = m if len(m) <= limit else m[:limit - 1] + "…"
+        if cur and len(cur) + 2 + len(m) > limit:
+            out.append(cur)
+            cur = ""
+        cur = f"{cur}\n\n{m}" if cur else m
+    if tail:
+        if cur and len(cur) + 2 + len(tail) > limit:
+            out.append(cur)
+            cur = ""
+        cur = f"{cur}\n\n{tail}" if cur else tail
+    return out + ([cur] if cur else [])
+
+
+def send_telegram(msgs: list[str], page_url: str | None = None) -> bool:
+    """TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID 환경변수가 없으면 화면에만 찍는다.
+    False = 설정은 있는데 못 보냄(다시 보내야 함). 설정이 없어 안 보낸 것은 다시 보낼 게 없으므로 True.
+    실패해도 예외를 내지 않는다: 실행이 멈추면 페이지가 안 올라간다. 다시 보내기는 run.send_alerts 가 맡는다."""
     if not msgs:
-        return
-    text = "\n\n".join(msgs) + (f"\n\n{page_url}" if page_url else "")
+        return True
+    parts = chunk_messages(msgs, page_url or "")
     token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
-        print("[알림 미전송: 텔레그램 설정 없음]\n" + text)
-        return
-    data = urllib.parse.urlencode({"chat_id": chat, "text": text, "disable_web_page_preview": "true"}).encode()
-    urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data=data, timeout=30)
-    print(f"텔레그램 알림 {len(msgs)}건 전송")
+        print("[알림 미전송: 텔레그램 설정 없음]\n" + "\n\n".join(parts))
+        return True
+    ok = True
+    for i, text in enumerate(parts, 1):
+        data = urllib.parse.urlencode({"chat_id": chat, "text": text, "disable_web_page_preview": "true"}).encode()
+        try:
+            urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data=data, timeout=30)
+        except Exception as e:  # 토큰 오류·네트워크 등. 내용은 로그에 남긴다
+            ok = False
+            print(f"[경고] 텔레그램 전송 실패 ({i}/{len(parts)}): {e!r}\n{text}")
+    print(f"텔레그램 알림 {len(msgs)}건, {len(parts)}통 " + ("전송" if ok else "중 일부 실패"))
+    return ok
 
 
 def load_state(path) -> dict | None:
@@ -124,6 +154,7 @@ def load_state(path) -> dict | None:
 NEAR = 0.02          # 전환 기준까지 2% 안이면 예고 (카드의 '곧 바뀔 수 있음'과 같은 기준)
 REARM = 0.04         # 예고한 뒤 기준에서 4% 넘게 멀어지면 다음에 다시 예고
 SAHM_WARN, SAHM_ON, SAHM_RESET = 0.3, 0.5, 0.2
+M10_FLIP = 0.005     # 월말 예고를 같은 달에 뒤집어 다시 보낼 때 10개월선에서 떨어져 있어야 하는 폭
 STALE_BDAYS = 3      # 가격 기준일이 평일 3일 넘게 밀리면 고장으로 봄 (휴장 하루 + 아직 안 올라온 오늘 허용)
 REPO_IDLE_DAYS = 45  # GitHub는 저장소 활동이 60일 없으면 예약 실행을 끈다
 WEEKDAY_SUMMARY = 5  # 토요일 (한국 시각)
@@ -178,12 +209,19 @@ def _near_msgs(ctx, prev_w: dict, w: dict) -> list[str]:
     return out
 
 
+class _MonthEndHolidays(AbstractHolidayCalendar):
+    # 달의 마지막 평일이 미국 휴장일일 수 있는 휴일만 (예: 2027-05-31 메모리얼 데이). 다른 휴일은 달 끝에 오지 않는다
+    rules = [GoodFriday, USMemorialDay]
+
+
 def _bdays_left_in_month(d) -> int:
-    return len(pd.bdate_range(d + pd.Timedelta(days=1), d + pd.offsets.MonthEnd(0)))
+    """d 다음 날부터 이번 달 끝까지 남은 거래일 수. 0이면 d가 이번 달 마지막 거래일(월말 값 확정)."""
+    end = d + pd.offsets.MonthEnd(0)
+    days = pd.bdate_range(d + pd.Timedelta(days=1), end)
+    return len(days.difference(_MonthEndHolidays().holidays(d, end)))
 
 
 def _defense_msgs(ctx, prev_w: dict, w: dict) -> list[str]:
-    from .indicators import _m10_now
     out = []
     sv = sahm_now(ctx)
     lvl = prev_w.get("sahm_lvl", 0.0)
@@ -203,6 +241,8 @@ def _defense_msgs(ctx, prev_w: dict, w: dict) -> list[str]:
     w["sahm_lvl"] = lvl
     on = sv is not None and sv >= SAHM_ON
 
+    # 월말 10개월선: 이번 달 마지막 주(남은 거래일 0~4일)에, 지금 가격으로 달을 마치면 상태가 바뀔 때 알린다.
+    # 같은 달에는 방향이 바뀔 때만 다시 보낸다(앞서 보낸 예고가 지금 가격으로는 해당 없어진 경우 포함).
     sent = dict(prev_w.get("m10_sent", {}))
     for b in BAND_BASES:
         if not ctx.has(b) or len(ctx.level(b)) < 230:
@@ -210,20 +250,39 @@ def _defense_msgs(ctx, prev_w: dict, w: dict) -> list[str]:
         px = ctx.level(b)
         d = px.index[-1]
         left = _bdays_left_in_month(d)
-        if left == 0 or left > 4:                 # 이번 달 마지막 주(남은 평일 1~4일)에만
+        if left > 4:
             continue
-        last_up, dproj, _ = _m10_now(px)
+        me = px.resample("ME").last()            # 이번 달 칸 = 오늘 가격 (지금 가격으로 달을 마친 셈)
+        ma = me.rolling(10).mean()
+        if len(me) < 11 or ma.iloc[-2] != ma.iloc[-2]:
+            continue
+        last_up = bool(me.iloc[-2] > ma.iloc[-2])  # 지난달 말 기준 = 지금 적용 중인 상태
+        dproj = float(me.iloc[-1] / ma.iloc[-1] - 1)
         key = f"{d:%Y-%m}"
-        if sent.get(b) == key:
+        pm, _, pdir = str(sent.get(b, "")).partition(":")
+        pdir = pdir if pm == key else ""
+        flip_ok = not pdir or abs(dproj) >= M10_FLIP  # 같은 달에 다시 보낼 때는 선에서 조금 떨어졌을 때만 (오락가락 방지)
+        want = ("down" if last_up and dproj < 0 else "up" if not last_up and dproj > 0 and on
+                else "cancel" if (pdir == "down" and dproj >= 0) or (pdir == "up" and dproj <= 0) else None)
+        if want is None or want == pdir or not flip_ok:
             continue
-        if last_up and dproj < 0:
-            tail = ("실업률 상승 신호도 켜져 있어 이대로면 월말에 방어 구간(노랑)이 됩니다" if on else
-                    f"실업률 상승 신호는 꺼져 있어(" + (f"{sv:+.2f}%p" if sv is not None else "자료 없음") + ") 방어 조건 2개 중 1개만 켜짐, 판정은 그대로")
-            out.append(f"📅 {b} 이번 달을 지금 가격으로 마치면 10개월선 아래 ({dproj * 100:+.1f}%), 남은 거래일 {left}일\n· {tail}")
-            sent[b] = key
-        elif not last_up and dproj > 0 and on:
-            out.append(f"📅 {b} 이번 달을 지금 가격으로 마치면 10개월선 위로 회복 ({dproj * 100:+.1f}%), 남은 거래일 {left}일\n· 월말에 방어 구간이 풀립니다")
-            sent[b] = key
+        # 마지막 거래일 종가가 나온 뒤(한국 시각으로는 다음 날 아침, 달이 바뀌었을 수도 있음)면 월말 값이 확정된 것.
+        # '오늘'·'이번 달'은 한국 시각과 어긋날 수 있어 몇 월 몇 일인지 적는다
+        final = left == 0
+        when = f"{d.month}월 마지막 거래일({d:%m/%d}) 종가로" if final else "이번 달을 지금 가격으로 마치면"
+        rest = "" if final else f", 남은 거래일 {left}일"
+        pct = f"({dproj * 100:+.1f}%)"
+        if want == "down":
+            tail = (("실업률 상승 신호도 켜져 있어 " + ("다음 거래일부터" if final else "이대로면 월말에") + " 방어 구간(노랑)이 됩니다") if on else
+                    "실업률 상승 신호는 꺼져 있어(" + (f"{sv:+.2f}%p" if sv is not None else "자료 없음") + ") 방어 조건 2개 중 1개만 켜짐, 판정은 그대로")
+            out.append(f"📅 {b} {when} 10개월선 아래" + (" 마감" if final else "") + f" {pct}{rest}\n· {tail}")
+        elif want == "up":
+            out.append(f"📅 {b} {when} 10개월선 위로 회복 {pct}{rest}\n· " + ("다음 거래일부터" if final else "월말에") + " 방어 구간이 풀립니다")
+        else:
+            side = "위" if pdir == "down" else "아래"
+            out.append(f"📅 {b} " + (f"{when} " if final else "") + f"다시 10개월선 {side} {pct}{rest}\n"
+                       "· 앞서 보낸 월말 예고는 " + ("해당 없게 됐습니다" if final else "지금 가격으로는 해당 없습니다"))
+        sent[b] = f"{key}:{want}"
     w["m10_sent"] = sent
     return out
 

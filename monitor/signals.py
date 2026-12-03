@@ -28,6 +28,23 @@ HNAME = {21: "1개월", 63: "3개월", 126: "6개월", 252: "12개월"}
 
 
 # ---------- 공통 계산
+def fg_name(v) -> str:
+    """CNN 공포탐욕 구간 이름: 0–24 극단적 공포, 25–44 공포, 45–55 중립, 56–75 탐욕, 76–100 극단적 탐욕."""
+    if v is None or v != v:
+        return "자료 없음"
+    return "극단적 공포" if v < 25 else "공포" if v < 45 else "중립" if v < 56 else "탐욕" if v < 76 else "극단적 탐욕"
+
+
+def mood_name(fg, vix, fear: bool, greed: bool) -> str:
+    """심리 한 단어. 판정 메모의 '극단적 공포'(공포탐욕 25 미만 또는 VIX 30 초과)와 '과열'(공포탐욕 75 초과 + RSI 70 이상)이
+    먼저이고, 아니면 CNN 구간 이름을 그대로 쓴다 (예: 공포탐욕 29 → '공포')."""
+    if fear:
+        return "극단적 공포" if fg == fg and fg is not None and fg < 25 else "공포 (VIX 30 초과)"
+    if greed:
+        return "과열"
+    return fg_name(fg) if fg is not None and fg == fg else "자료 없음"
+
+
 def fwd(c: pd.Series, h: int) -> pd.Series:
     """신호가 뜬 다음 날 종가에 사서 h 거래일 들고 있었을 때 수익률."""
     e = c.shift(-1)
@@ -258,7 +275,7 @@ def group_scores(ctx, frames: dict, m: pd.DataFrame, ta_today: dict | None = Non
     g["CASH"] = greed.astype(float) - fear.astype(float)
     fg_now = m.fg.iloc[-1]
     vix_now = m.vix.iloc[-1]
-    state = ("공포 구간" if fear.iloc[-1] else "과열 구간" if greed.iloc[-1] else "보통")
+    state = ("공포 구간" if fear.iloc[-1] else "과열 구간" if greed.iloc[-1] else mood_name(fg_now, vix_now, False, False))
     groups.append({"id": "fear", "name": "공포·과열", "strength": "강함",
                    "what": "공포탐욕지수와 VIX로 시장 심리가 한쪽으로 쏠렸는지 본다. 과거엔 공포가 클 때 산 쪽이 이후 수익이 좋았고, 과열 때는 단기 수익이 평소보다 낮았다.",
                    "now": f"공포탐욕 {fg_now:.0f} · VIX {vix_now:.1f} → {state}" if fg_now == fg_now else f"VIX {vix_now:.1f} → {state}",
@@ -469,7 +486,7 @@ V_LABEL = {
 def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_today: dict | None = None) -> dict:
     """새 판정: '언제 살까'가 아니라 '무엇을 들고 있을까'. 근거는 긴 자료(1987~)에서 이긴 규칙만.
     - 2배(SSO·QLD): 기초지수 200일선 ±2% 띠 상승 국면이면 보유, 하락 국면이면 쉼
-    - 1배(SPY·QQQ·SCHD): 상승 국면 보유 / 하락 국면 보유하되 주의 / 월말 10개월선 아래 + 물가·금리 나쁨이면 방어 구간
+    - 1배(SPY·QQQ·SCHD): 상승 국면 보유 / 하락 국면 보유하되 주의 / 월말 10개월선 아래 + 실업률 상승 신호면 방어 구간
     - TLT: 주식·채권 상관으로 방어처 적합 여부
     - 대기자금: SPY 상승 국면이면 2배(SSO)로, 하락 국면이면 현금으로
     공포탐욕·물가·금리 점수·기술적 분석·하락 단계 규칙은 참고로 보여 준다."""
@@ -481,7 +498,9 @@ def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_toda
 
     def ref_common(t):
         r = []
-        r.append("심리: " + ("극단적 공포 (과거엔 이후 1년 성과가 평소보다 좋았음)" if fear else "과열 (과거엔 이후 3개월이 평소보다 약했음)" if greed else "보통")
+        mood = mood_name(m.fg.iloc[-1], m.vix.iloc[-1], fear, greed)
+        r.append("심리: " + (mood + " (과거엔 이후 1년 성과가 평소보다 좋았음)" if fear else "과열 (과거엔 이후 3개월이 평소보다 약했음)" if greed
+                            else mood)
                  + f" · 물가·금리 점수 {mac:+d}")
         tv_, cv_ = m.term.iloc[-1], m.credit.iloc[-1]
         cchg = cv_ - m.credit.shift(126).iloc[-1] if cv_ == cv_ else float("nan")
@@ -692,7 +711,7 @@ def market_summary(m: pd.DataFrame, frames: dict, groups: list[dict], comb: dict
     elif m.greed.iloc[-1]:
         out.append(f"심리: 과열 구간 (공포탐욕 {fg:.0f}, SPY RSI {m.spy_rsi.iloc[-1]:.0f}). 과거엔 이후 3개월 수익이 평소보다 낮았다.")
     else:
-        out.append(f"심리: 보통 (공포탐욕 {fg:.0f}, VIX {vix:.1f}).")
+        out.append(f"심리: {mood_name(fg, vix, False, False)} (공포탐욕 {fg:.0f}, VIX {vix:.1f}).")
     sv = m.sahm.iloc[-1]
     if sv == sv:
         out.append(f"경기: 실업률 상승 신호 {sv:+.2f}%p ({'켜짐 → 10개월선 아래인 주식은 방어 구간' if sv >= 0.5 else '꺼짐'}, 0.5 이상이면 켜짐).")
@@ -703,7 +722,7 @@ def market_summary(m: pd.DataFrame, frames: dict, groups: list[dict], comb: dict
     out.append(f"채권: 주식·채권 60일 상관 {c:+.2f} → " + ("TLT가 주식 하락을 막아 줄 가능성 높음." if c < -0.3 else "TLT 방어 기대 낮음, 방어는 현금 쪽." if c > 0 else "방어 효과 애매."))
     rows = comb["rows"]
     out.append("판정: " + " · ".join(f"{r['id'] if r['id'] != 'CASH' else '대기자금'} {r['verdict']}" for r in rows) + ".")
-    out.append("판정은 200일선 ±2% 띠와 월말 기준이라 1년에 1~2번 정도만 바뀝니다.")
+    out.append("판정은 200일선 ±2% 띠와 월말 기준이라 상품마다 1년에 2번 안팎만 바뀝니다 (TLT는 회색을 자주 오감).")
     return out
 
 

@@ -31,6 +31,20 @@ def last_commit() -> float | None:
         return None
 
 
+ALERT_FAILED = Path("alert_failed.txt")  # 텔레그램 전송 실패 표시. 워크플로가 페이지를 올린 뒤 이것을 보고 실행을 '실패'로 남긴다
+
+
+def send_alerts(msgs: list[str], state_path: Path, prev_text: str | None) -> bool:
+    """알림을 보낸다. 못 보냈으면(토큰 오류·텔레그램 장애) 알림 기록(state.json)을 지난 것으로 되돌려
+    다음 실행이 같은 알림을 다시 만들어 보내게 하고, 표시 파일을 남긴다. 페이지는 그대로 올라간다."""
+    if not msgs or alerts.send_telegram(msgs, os.environ.get("PAGE_URL")):
+        return True
+    if prev_text is not None:
+        state_path.write_text(prev_text, encoding="utf-8")
+    ALERT_FAILED.write_text(f"{len(msgs)}\n", encoding="utf-8")
+    return False
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--site", default="site", help="결과 페이지 폴더 (state.json 도 여기)")
@@ -54,7 +68,9 @@ def main(argv=None) -> None:
     judge, frames, m = report._safe("종합 판단", lambda: signals.build_all(ctx, ta), (None, {}, None))
 
     site = Path(a.site)
-    prev = alerts.load_state(site / "state.json")
+    state_path = site / "state.json"
+    prev_text = state_path.read_text(encoding="utf-8") if state_path.exists() else None
+    prev = alerts.load_state(state_path)
     state = alerts.build_state(ctx, results, rules_cfg["macro_alerts"], judge)
     msgs = alerts.diff(prev, state, ctx, results, rules_cfg)
     now = datetime.now(ZoneInfo("Asia/Seoul"))
@@ -63,10 +79,10 @@ def main(argv=None) -> None:
 
     wanted = list(uni["products"]) + list(uni["market"]) + list(uni["fred"]) + ["FEAR_GREED"]
     report.build(ctx, cards, results, rules_cfg, ind_cfg, msgs, site / "index.html", wanted, pre=(ta, pstats, judge, frames, m))
-    (site / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
+    state_path.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"페이지: {site / 'index.html'} · 알림 {len(msgs)}건")
-    if msgs and not a.no_alert:
-        alerts.send_telegram(msgs, os.environ.get("PAGE_URL"))
+    if not a.no_alert:
+        send_alerts(msgs, state_path, prev_text)
 
 
 if __name__ == "__main__":
