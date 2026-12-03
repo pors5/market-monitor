@@ -574,3 +574,105 @@ def test_failed_telegram_keeps_previous_state_for_retry(tmp_path, monkeypatch):
     monkeypatch.delenv("TELEGRAM_BOT_TOKEN")
     assert runmod.send_alerts(["🟢 SPY"], sp, '{"old": 1}') is True
     assert sp.read_text(encoding="utf-8") == '{"new": 2}' and not (tmp_path / "alert_failed.txt").exists()
+
+
+# ---------- 판정 시점 (종가로 정하고 다음 거래일부터 적용) · 근거 일관성
+
+def test_band_flip_shows_on_close_and_applies_next_day():
+    from monitor import signals as S
+    px = ser([100.0] * 220 + [103.0])
+    raw, st = S.band_raw(px), S.band_state(px)
+    assert raw.iloc[-1] and not st.iloc[-1]               # 마지막 종가로 상승 국면 → 적용은 다음 거래일부터
+    f = pd.DataFrame({"up": st, "up_next": raw})
+    assert "종가로 바뀜, 다음 거래일부터" in S._flip_note(f, "up")
+    assert S._flip_note(f.iloc[:-1], "up") == ""
+
+
+def test_m10_weekend_month_end_applies_from_next_trading_day():
+    from monitor import signals as S
+    days = pd.bdate_range("2019-01-01", "2020-03-31")
+    n = int((days <= "2020-01-31").sum())
+    px = pd.Series(np.r_[np.linspace(100, 150, n), np.full(len(days) - n, 100.0)], index=days)
+    raw, st = S.m10_raw(px), S.m10_state(px)
+    assert raw.iloc[0] and st.iloc[0]                            # 10개월 자료가 차기 전엔 '위'로 둠
+    assert raw.loc["2020-02-27"] and not raw.loc["2020-02-28"]   # 2/29가 토요일: 2/28 종가로 확정
+    assert st.loc["2020-02-28"] and not st.loc["2020-03-02"]     # 다음 거래일(3/2)부터 적용
+
+
+def _sahm_ctx(end):
+    days = pd.bdate_range("2019-01-01", "2021-06-30")
+    n = int((days <= "2021-04-30").sum())
+    px = pd.Series(np.r_[np.linspace(100, 150, n), np.linspace(150, 110, len(days) - n)], index=days)
+    un = pd.Series(4.0, index=pd.date_range("2018-01-01", "2021-05-01", freq="MS"))
+    un["2021-04-01"], un["2021-05-01"] = 4.6, 6.0              # 4월분 +0.20(꺼짐), 5월분 +0.87(켜짐, 6월 초 발표)
+    return Ctx(prices=pd.DataFrame({"SPY": px.loc[:end]}), fred={"UNRATE": un}, rules=RULES)
+
+
+def test_defense_uses_sahm_in_effect_until_month_end():
+    from monitor import signals as S
+    mid = _sahm_ctx("2021-06-15")                                # 5월분이 나왔지만 아직 달 중간
+    d = indicators.defense_gauge(mid, {"title": "방어", "tickers": ["SPY"]})
+    assert d["value"] == "방어 구간 없음" and "2021-04분" in d["rows"][0][2]
+    assert d["rows"][1][0] == "최신 발표" and d["rows"][1][1] == "+0.87%p"
+    assert ["아래"] == [r[1] for r in d["rows"] if r[0] == "SPY 월말 10개월선"]
+    m = S.market_frame(mid)
+    f = S.product_frame(mid, "SPY", m)
+    assert not f.defense_next.iloc[-1] and m.sahm_next.iloc[-1] == pytest.approx(0.2)
+    assert "최신 발표(2021-05분)" in S._sahm_pending(m)
+    end = _sahm_ctx("2021-06-30")                                # 달의 마지막 거래일 종가 → 다음 거래일부터 5월분 반영
+    d2 = indicators.defense_gauge(end, {"title": "방어", "tickers": ["SPY"]})
+    assert d2["value"] == "방어 구간: SPY" and "2021-05분" in d2["rows"][0][2]
+    assert not any(r[0] == "최신 발표" for r in d2["rows"])
+    m2 = S.market_frame(end)
+    f2 = S.product_frame(end, "SPY", m2)
+    assert f2.defense_next.iloc[-1] and not f2.defense.iloc[-1]   # 6/30 종가로 정해지고 7/1부터 적용 (검증도 같은 날)
+    pd.testing.assert_series_equal(m2.sahm.iloc[1:], m2.sahm_next.shift(1).iloc[1:], check_names=False)
+
+
+def test_hedge_destination_rule_and_gray_tlt_zone():
+    from monitor import signals as S
+    assert [S.hedge_dest(v)[0] for v in (-0.5, -0.1, 0.0, 0.3, float("nan"))] == ["TLT", "TLT", "현금", "현금", "현금"]
+    assert "애매" in S.hedge_dest(-0.1)[1]
+    idx = pd.bdate_range("2020-01-01", periods=1)
+    f = pd.DataFrame({"close": 1.0, "up": [True], "defense": [False]}, index=idx)
+    assert "".join(S.verdict_codes(f, pd.DataFrame({"sbc": [-0.1]}, index=idx), "TLT")) == "n"   # 색은 회색, 피할 곳은 TLT
+
+
+def test_econ_card_macro_score_matches_verdict_table():
+    from monitor import signals as S
+    days = pd.bdate_range("2019-01-01", "2021-06-15")
+    months = pd.date_range("2018-01-01", "2021-05-01", freq="MS")
+    cpi = pd.Series(100 * np.cumprod(np.where(months < "2021-01-01", 1.002, 1.006)), index=months)   # 2021년 들어 물가가 빨라짐
+    y10 = pd.Series(np.where(days < "2021-01-01", 3.0, 2.0), index=days)                              # 6개월 사이 1%p 하락
+    spy = pd.Series(np.linspace(100, 150, len(days)), index=days)
+    ctx = Ctx(prices=pd.DataFrame({"SPY": spy}), fred={"CPIAUCSL": cpi, "DGS10": y10}, rules=RULES)
+    m = S.market_frame(ctx)
+    row = next(r for r in indicators.econ_card(ctx, {"title": "경기"})["rows"] if r[0] == "물가·금리 점수")
+    assert row[1] == f"{int(m.macro.iloc[-1]):+d}" == "+0"      # 금리 크게 하락(+1)과 물가 부담(−1)이 함께
+
+
+def test_stats_base_period_follows_signal_availability():
+    from monitor import signals as S
+    c = ser(np.r_[np.linspace(50, 100, 400), np.full(400, 100.0)])     # 앞 절반은 오르고 뒤 절반은 평평
+    mask = pd.Series(False, index=c.index)
+    mask.iloc[450:460] = True
+    avail = pd.Series(c.index >= c.index[400], index=c.index)          # 신호 재료(예: 공포탐욕)는 뒤 절반만
+    assert S.stats(c, mask)["63"]["bmean"] > 1
+    assert S.stats(c, mask, avail)["63"]["bmean"] == 0
+
+
+def test_template_script_parses(tmp_path):
+    """화면 스크립트 문법 검사 (작은따옴표 문자열 안의 따옴표 실수 같은 것). node가 없으면 건너뜀."""
+    import re
+    import shutil
+    import subprocess
+    from pathlib import Path
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node 없음")
+    html = Path(indicators.__file__).with_name("template.html").read_text(encoding="utf-8")
+    js = "\n;\n".join(b for b in re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.S) if b.strip())
+    p = tmp_path / "page.js"
+    p.write_text(js, encoding="utf-8")
+    r = subprocess.run([node, "--check", str(p)], capture_output=True, text=True, encoding="utf-8")
+    assert r.returncode == 0, r.stderr

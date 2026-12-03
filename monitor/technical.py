@@ -346,20 +346,20 @@ def top_down(daily: pd.DataFrame, pstats: dict | None = None) -> dict | None:
     big = M["trendScore"] if M else 0
     if big > 0:
         if (W and W["trendScore"] < 0) or (Dd and Dd["rsi"] <= 35):
-            setup.append("큰 그림(월봉)은 상승인데 주봉·일봉이 눌린 상태 → 상승 추세 안의 조정. 분할 매수 후보 구간으로 본다.")
+            setup.append("큰 그림(월봉)은 상승인데 주봉·일봉이 눌린 상태 → 교과서식으로는 상승 추세 안의 조정(눌림)으로 본다.")
         elif Dd and Dd["rsi"] >= 70:
-            setup.append("큰 그림은 상승이지만 일봉이 과매수 → 추세는 좋지만 지금 한 번에 따라 사기엔 단기 과열.")
+            setup.append("큰 그림은 상승이지만 일봉이 과매수 → 교과서식으로는 추세는 좋지만 단기 과열로 본다.")
         else:
-            setup.append("월봉·주봉·일봉이 대체로 같은 방향(상승) → 추세 유지 중. 하락 신호가 나오기 전까지는 보유 쪽.")
+            setup.append("월봉·주봉·일봉이 대체로 같은 방향(상승) → 교과서식으로는 추세가 이어지는 중으로 본다.")
     elif big < 0:
         if Dd and Dd["rsi"] >= 60:
-            setup.append("큰 그림은 하락인데 일봉이 반등 중 → 하락 추세 안의 되돌림일 수 있어 추격 매수 주의.")
+            setup.append("큰 그림은 하락인데 일봉이 반등 중 → 교과서식으로는 하락 추세 안의 되돌림일 수 있다고 본다.")
         elif Dd and Dd["rsi"] <= 30:
-            setup.append("큰 그림도 하락, 일봉은 과매도 → 바닥 확인 전이라 한 번에 사지 말고 정해 둔 단계대로만.")
+            setup.append("큰 그림도 하락, 일봉은 과매도 → 교과서식으로는 아직 바닥 확인 전으로 본다.")
         else:
-            setup.append("월봉부터 하락 추세 → 반전 신호(하락 쐐기 돌파, 상승 다이버전스, 이평 회복)를 기다리는 구간.")
+            setup.append("월봉부터 하락 추세 → 교과서식으로는 반전 신호(하락 쐐기 돌파, 상승 다이버전스, 이평 회복)를 기다리는 구간으로 본다.")
     else:
-        setup.append("월봉 추세가 뚜렷하지 않음 → 주봉의 박스·삼각형 경계를 어느 쪽으로 벗어나는지가 중요.")
+        setup.append("월봉 추세가 뚜렷하지 않음 → 교과서식으로는 주봉의 박스·삼각형 경계를 어느 쪽으로 벗어나는지를 본다.")
     for tf in ("W", "D"):
         p = res.get(tf, {}) and res[tf].get("pattern")
         if p:

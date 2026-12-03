@@ -11,9 +11,9 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from pandas.tseries.holiday import AbstractHolidayCalendar, GoodFriday, USMemorialDay
 
 from .data import monthly
+from .signals import band_raw, bdays_left_in_month, sahm_series
 
 
 TONE_CODE = {"buy": "g", "hold": "n", "caution": "y"}
@@ -164,23 +164,21 @@ BAND_BASES = ("SPY", "QQQ", "SCHD")
 
 
 def band_now(px) -> dict:
-    """200일선 ±2% 띠: 지금 국면과 반대쪽 전환 가격까지 남은 거리 (카드와 같은 계산)."""
-    from .signals import band_state
-    up = bool(band_state(px).iloc[-1])
+    """200일선 ±2% 띠: 오늘 종가로 정한 국면(다음 거래일부터 적용, 오늘의 판단·카드와 같음)과
+    반대쪽 전환 가격까지 남은 거리. 종가가 전환 가격을 넘은 날은 판정이 이미 바뀌어 판정 알림으로 간다."""
+    up = bool(band_raw(px).iloc[-1])
     ma = float(px.rolling(200).mean().iloc[-1])
     trig = ma * (0.98 if up else 1.02)
     last = float(px.iloc[-1])
     left = trig / last - 1                       # 상승 국면이면 음수(아래로 이만큼), 하락 국면이면 양수
-    crossed = left > 0 if up else left < 0       # 오늘 종가로 이미 넘음 → 다음 거래일부터 판정이 바뀜
-    return {"up": up, "dist200": last / ma - 1, "trig": trig, "left": left, "crossed": crossed}
+    return {"up": up, "dist200": last / ma - 1, "trig": trig, "left": left}
 
 
 def sahm_now(ctx) -> float | None:
-    """가장 최근 발표 기준 실업률 상승 신호 (삼의 법칙)."""
+    """가장 최근 발표 기준 실업률 상승 신호 (삼의 법칙). 판정에는 그달 말 종가부터 반영된다 (이건 조기 경보용)."""
     if not ctx.has("UNRATE"):
         return None
-    u3 = monthly(ctx.level("UNRATE")).rolling(3).mean()
-    s = (u3 - u3.shift(1).rolling(12).min()).dropna()
+    s = sahm_series(ctx)
     return float(s.iloc[-1]) if len(s) else None
 
 
@@ -193,14 +191,11 @@ def _near_msgs(ctx, prev_w: dict, w: dict) -> list[str]:
         s = band_now(ctx.level(b))
         o = old.get(b, {})
         armed = o.get("armed", True) if o.get("up") == s["up"] else True   # 국면이 바뀌면 새로 예고 가능
-        near = abs(s["left"]) < NEAR or s["crossed"]
+        near = abs(s["left"]) < NEAR
         if near and armed:
             to = "하락" if s["up"] else "상승"
-            if s["crossed"]:
-                head = f"⏳ {b} 오늘 종가로 {to} 전환 가격({s['trig']:,.2f})을 넘었습니다. 다음 거래일부터 판정이 바뀝니다"
-            else:
-                head = f"⏳ {b} {to} 전환까지 {s['left'] * 100:+.1f}% (전환 가격 {s['trig']:,.2f}, 200일선 대비 {s['dist200'] * 100:+.1f}%)"
-            out.append(f"{head}\n· 바뀌는 판정: {AFFECTS[b]}")
+            head = f"⏳ {b} {to} 전환까지 {s['left'] * 100:+.1f}% (전환 가격 {s['trig']:,.2f}, 200일선 대비 {s['dist200'] * 100:+.1f}%)"
+            out.append(f"{head}\n· 종가가 전환 가격을 넘으면 다음 거래일부터 바뀌는 판정: {AFFECTS[b]}")
             armed = False
         elif abs(s["left"]) > REARM:
             armed = True
@@ -209,16 +204,7 @@ def _near_msgs(ctx, prev_w: dict, w: dict) -> list[str]:
     return out
 
 
-class _MonthEndHolidays(AbstractHolidayCalendar):
-    # 달의 마지막 평일이 미국 휴장일일 수 있는 휴일만 (예: 2027-05-31 메모리얼 데이). 다른 휴일은 달 끝에 오지 않는다
-    rules = [GoodFriday, USMemorialDay]
-
-
-def _bdays_left_in_month(d) -> int:
-    """d 다음 날부터 이번 달 끝까지 남은 거래일 수. 0이면 d가 이번 달 마지막 거래일(월말 값 확정)."""
-    end = d + pd.offsets.MonthEnd(0)
-    days = pd.bdate_range(d + pd.Timedelta(days=1), end)
-    return len(days.difference(_MonthEndHolidays().holidays(d, end)))
+_bdays_left_in_month = bdays_left_in_month  # 판정(signals)과 같은 휴장일 달력
 
 
 def _defense_msgs(ctx, prev_w: dict, w: dict) -> list[str]:
@@ -228,13 +214,13 @@ def _defense_msgs(ctx, prev_w: dict, w: dict) -> list[str]:
     if sv is not None:
         if sv >= SAHM_ON and lvl < SAHM_ON:
             out.append(f"🚨 실업률 상승 신호 {sv:+.2f}%p → 켜짐 (0.5 이상). 방어 조건 2개 중 하나입니다.\n"
-                       "· 이제 SPY·QQQ·SCHD가 월말에 10개월선 아래로 마치면 그 상품은 방어 구간(노랑)이 됩니다")
+                       "· 이제 SPY·QQQ·SCHD가 월말에 10개월선 아래로 마치면 그 상품은 방어 구간(노랑)이 됩니다 (이번 달 말 종가부터 판정에 반영)")
             lvl = SAHM_ON
         elif sv >= SAHM_WARN and lvl < SAHM_WARN:
             out.append(f"⚠️ 실업률 상승 신호 {sv:+.2f}%p. 0.5가 되면 방어 조건 하나가 켜집니다 (지금은 판정 그대로)")
             lvl = SAHM_WARN
         elif sv < SAHM_ON and lvl >= SAHM_ON:
-            out.append(f"✅ 실업률 상승 신호 {sv:+.2f}%p → 꺼짐 (0.5 미만). 방어 구간 조건이 풀렸습니다")
+            out.append(f"✅ 실업률 상승 신호 {sv:+.2f}%p → 꺼짐 (0.5 미만). 방어 구간 조건이 풀립니다 (방어 구간은 월말에만 바뀌므로 이번 달 말 종가부터 판정에 반영)")
             lvl = SAHM_WARN
         if sv < SAHM_RESET:
             lvl = 0.0

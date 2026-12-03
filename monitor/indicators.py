@@ -143,18 +143,24 @@ def fg_replica(ctx) -> pd.Series:
     return v.clip(0, 100).dropna().rename("FG_REPLICA")
 
 
+def _macro_now(ctx, need: bool = True) -> pd.Series:
+    """판정 표·요약과 같은 계산(signals.macro_frame)의 마지막 날(SPY 마지막 거래일) 값."""
+    from .signals import macro_frame
+    if need:
+        ctx.level("CPIAUCSL"), ctx.level("DGS10")  # 없으면 KeyError → '데이터 없음' 카드
+    idx = next(ctx.level(n).index for n in ("SPY", "DGS10", "CPIAUCSL") if ctx.has(n))
+    return macro_frame(ctx, idx).iloc[-1]
+
+
 def macro_env(ctx, cfg):
     """물가·금리 점수: 10년 금리 6개월 −0.5%p 넘게 하락 +1, 물가 1년 4% 초과 또는 6개월 전보다 높음 −1. keys: 없음"""
+    x = _macro_now(ctx)
+    sc = int(x.macro)
     c = monthly(ctx.level("CPIAUCSL"))
-    yoy = (c / c.shift(12) - 1) * 100
-    y = ctx.level("DGS10")
-    chg = y.iloc[-1] - y.loc[:y.index[-1] - pd.DateOffset(months=6)].iloc[-1]
-    bad = yoy.iloc[-1] > 4 or yoy.iloc[-1] > yoy.iloc[-7]
-    sc = int(chg < -0.5) - int(bad)
     status = {1: "주식 우호", 0: "중립", -1: "주식 부담"}[sc]
     return card(cfg["title"], f"{sc:+d}", status, {1: "ok", 0: "na", -1: "warn"}[sc],
-                f"10년 금리 {y.iloc[-1]:.2f}% (6개월 {chg:+.2f}%p) · 물가 1년 {yoy.iloc[-1]:.1f}% (6개월 전 {yoy.iloc[-7]:.1f}%, {c.index[-1]:%Y-%m} 기준)",
-                yoy.iloc[-36:])
+                f"10년 금리 {x.y10:.2f}% (6개월 {x.y10_chg6:+.2f}%p) · 물가 1년 {x.cpi_yoy:.1f}% (6개월 전 {x.cpi_yoy6:.1f}%, {x.cpi_month:%Y-%m} 기준)",
+                ((c / c.shift(12) - 1) * 100).iloc[-36:])
 
 
 def recession_watch(ctx, cfg):
@@ -199,8 +205,9 @@ def _gauge(c: dict, tier: str, rows=None, affects=None, near=False, fold=False) 
 
 
 def _band(px: pd.Series) -> tuple[pd.Series, pd.Series]:
-    from .signals import band_state
-    return band_state(px), px.rolling(200).mean()
+    """마지막 종가로 정한 국면(다음 거래일부터 적용, 오늘의 판단과 같음)과 200일선."""
+    from .signals import band_raw
+    return band_raw(px), px.rolling(200).mean()
 
 
 def regime_gauge(ctx, cfg):
@@ -219,61 +226,73 @@ def regime_gauge(ctx, cfg):
         if ctx.has(x):
             sx, mx = _band(ctx.level(x))
             rows.append([f"{x} 국면", "상승" if sx.iloc[-1] else "하락", f"200일선 대비 {(ctx.level(x).iloc[-1] / mx.iloc[-1] - 1) * 100:+.1f}% · {x} 색을 정함"])
-    c = card(cfg["title"], "상승 국면" if up else "하락 국면", f"{since:%Y-%m-%d}부터", "ok" if up else "warn",
-             "가격이 200일선보다 2% 넘게 위로 가면 상승, 2% 넘게 아래로 가면 하락으로 바뀝니다. 그 사이에선 앞 상태 유지.",
+    c = card(cfg["title"], "상승 국면" if up else "하락 국면", f"{since:%Y-%m-%d} 종가로 바뀜", "ok" if up else "warn",
+             "가격이 200일선보다 2% 넘게 위로 가면 상승, 2% 넘게 아래로 가면 하락으로 바뀝니다. 그 사이에선 앞 상태 유지. 종가로 바뀌면 다음 거래일부터 판정에 적용.",
              (px / ma - 1).iloc[-250:] * 100)
     return _gauge(c, "판정", rows, cfg.get("affects", []), abs(dist) < NEAR)
 
 
 def _m10_now(px: pd.Series):
-    """지난달 말 기준 10개월선 위인지, 그리고 지금 가격으로 이번 달을 마치면 어떤지."""
+    """다음 거래일에 적용될 월말 10개월선 상태(끝난 마지막 달 기준), 이번 달이 안 끝났으면 지금 가격으로 마칠 때의 거리, 기준 달.
+    월말이 주말·휴장일이면 그 달 마지막 거래일 종가로 달이 끝난 것으로 본다 (오늘의 판단과 같음)."""
+    from .signals import month_done
     me = px.resample("ME").last()
-    if me.index[-1] > px.index[-1]:  # 이번 달은 아직 안 끝남
-        done = me.iloc[:-1]
-    else:
-        done = me
-    ma_done = done.rolling(10).mean().iloc[-1]
-    last_up = bool(done.iloc[-1] > ma_done)
-    proj_ma = (done.iloc[-9:].sum() + px.iloc[-1]) / 10
-    return last_up, px.iloc[-1] / proj_ma - 1, done.index[-1]
+    done_now = month_done(px.index[-1])
+    done = me if done_now else me.iloc[:-1]
+    last_up = bool(done.iloc[-1] > done.rolling(10).mean().iloc[-1])
+    dproj = None if done_now else float(px.iloc[-1] / ((done.iloc[-9:].sum() + px.iloc[-1]) / 10) - 1)
+    return last_up, dproj, done.index[-1]
 
 
 def defense_gauge(ctx, cfg):
-    """방어 구간 조건: 월말 10개월선 아래 + 실업률 상승 신호(삼의 법칙 0.5%p). keys: tickers"""
+    """방어 구간 조건: 월말 10개월선 아래 + 실업률 상승 신호(삼의 법칙 0.5%p). keys: tickers
+    오늘의 판단과 같은 값(마지막 종가 뒤 다음 거래일에 적용될 상태)을 보여 준다. 방어 구간은 월말에만 바뀌므로
+    실업률 신호는 '지난 월말까지 발표된 값'이 판정에 쓰이고, 그 뒤 나온 발표는 따로 한 줄로 보여 준다."""
+    from .signals import month_done, sahm_in_effect, sahm_series
+    tickers = [t for t in cfg.get("tickers", ["SPY", "QQQ", "SCHD"]) if ctx.has(t)]
     u = monthly(ctx.level("UNRATE"))
-    u3 = u.rolling(3).mean()
-    sahm = (u3 - u3.shift(1).rolling(12).min()).dropna()
-    sv = float(sahm.iloc[-1])
+    s = sahm_series(ctx)
+    d0 = max((ctx.level(t).index[-1] for t in tickers), default=pd.Timestamp.today().normalize())
+    look = d0 + pd.offsets.MonthEnd(0) if month_done(d0) else d0   # 오늘이 달의 마지막 거래일이면 이번 달 말 기준 값이 다음 거래일부터
+    eff = sahm_in_effect(s).loc[:look]
+    sv, mon = (float(eff.iloc[-1]), s.index[len(eff) - 1]) if len(eff) else (float(s.iloc[-1]), s.index[-1])
+    new_v, new_mon = float(s.iloc[-1]), s.index[-1]
     on = sv >= 0.5
-    rows = [["실업률 상승 신호", f"{sv:+.2f}%p", ("켜짐" if on else "꺼짐") + f" (0.5 이상이면 켜짐 · 실업률 {u.iloc[-1]:.1f}%, {u.index[-1]:%Y-%m})"]]
-    dfn, near = [], sv >= 0.3
-    for t in cfg.get("tickers", ["SPY", "QQQ", "SCHD"]):
-        if not ctx.has(t):
-            continue
+    rows = [["실업률 상승 신호", f"{sv:+.2f}%p", ("켜짐" if on else "꺼짐") + f" (0.5 이상이면 켜짐 · 실업률 {u.loc[mon]:.1f}%, {mon:%Y-%m}분 · 판정에 쓰는 값)"]]
+    if new_mon > mon:
+        rows.append(["최신 발표", f"{new_v:+.2f}%p", f"{new_mon:%Y-%m}분 (실업률 {u.loc[new_mon]:.1f}%) · 방어 구간은 월말에만 바뀌어 이번 달 말 종가부터 판정에 반영"])
+    dfn, near = [], max(sv, new_v) >= 0.3
+    for t in tickers:
         last_up, dproj, d = _m10_now(ctx.level(t))
         rows.append([f"{t} 월말 10개월선", "위" if last_up else "아래",
-                     f"{d:%m}월 말 기준 · 이번 달을 지금 가격으로 마치면 {'위' if dproj > 0 else '아래'} ({dproj * 100:+.1f}%)"])
+                     f"{d:%m}월 말 기준" + (f" · 이번 달을 지금 가격으로 마치면 {'위' if dproj > 0 else '아래'} ({dproj * 100:+.1f}%)"
+                                         if dproj is not None else " (확정, 다음 거래일부터 적용)")])
         if not last_up and on:
             dfn.append(t)
-        near = near or abs(dproj) < NEAR
-    n_on = int(on) + int(any(r[1] == "아래" for r in rows[1:]))
+        near = near or (dproj is not None and abs(dproj) < NEAR)
+    n_on = int(on) + int(any(r[1] == "아래" for r in rows if r[0].endswith("월말 10개월선")))
     value = "방어 구간: " + ", ".join(dfn) if dfn else "방어 구간 없음"
     tone = "hot" if dfn else ("warn" if n_on else "ok")
     c = card(cfg["title"], value, f"조건 {'둘 다' if dfn else ('하나' if n_on else '없음')} 켜짐", tone,
-             "두 조건이 같은 상품에 함께 켜지면 그 상품이 방어 구간이 됩니다.", sahm.iloc[-36:])
+             "두 조건이 같은 상품에 함께 켜지면 그 상품이 방어 구간이 됩니다. 방어 구간은 월말 종가로만 바뀝니다.", s.iloc[-36:])
     return _gauge(c, "판정", rows, ["SPY·QQQ·SCHD 방어 구간(노랑)"], near)
 
 
 def hedge_gauge(ctx, cfg):
     """주식·채권 60일 상관. keys: a, b"""
+    from .signals import hedge_dest, tlt_evidence
     a, b = cfg.get("a", "SPY"), cfg.get("b", "TLT")
     df = pd.concat([ctx.level(a).pct_change(), ctx.level(b).pct_change()], axis=1, join="inner").dropna()
     rc = df.iloc[:, 0].rolling(60).corr(df.iloc[:, 1]).dropna()
     v = float(rc.iloc[-1])
     st, tone = (("방어처로 적합", "ok") if v < -0.3 else ("방어처로 부적합", "warn") if v > 0 else ("방어 효과 애매", "na"))
+    dest, note = hedge_dest(v)
     rows = [["기준", "−0.3 / 0", "−0.3 미만 TLT 초록 · 0 초과 노랑 · 사이는 회색"],
-            ["방어 구간에 피할 곳", "TLT" if v < 0 else "현금", "상관이 0 미만이면 TLT, 아니면 현금"],
-            ["과거", "81% vs 12%", "주식이 3개월 −5% 넘게 빠질 때 TLT가 오른 비율: 상관 −0.3 미만일 때 vs +0.3 초과일 때"]]
+            ["방어 구간에 피할 곳", dest, f"{note} · 규칙: 상관 0 미만이면 TLT, 아니면 현금"]]
+    ev = tlt_evidence(ctx) if (a, b) == ("SPY", "TLT") else None
+    if ev:
+        rows.append(["과거", f"{ev['lo']['win']}% vs {ev['rest']['win']}%",
+                     f"주식이 3개월에 5% 넘게 빠졌을 때 TLT가 오른 비율: 상관 −0.3 미만일 때(독립 사례 {ev['lo']['eps']}번) vs 그 외({ev['rest']['eps']}번), {ev['from']}~"])
     near = min(abs(v + 0.3), abs(v)) < 0.1
     c = card(cfg["title"], f"{v:+.2f}", st, tone, "최근 60일 동안 SPY와 TLT가 반대로(−) 움직였는지 같이(+) 움직였는지.", rc.iloc[-250:])
     return _gauge(c, "판정", rows, ["TLT 색", "방어 구간에 피할 곳"], near)
@@ -311,28 +330,27 @@ def mood_card(ctx, cfg):
 
 
 def econ_card(ctx, cfg):
-    """경기·금리 환경: 물가·10년 금리·물가금리 점수·장단기 금리차·신용 스프레드. 판정에 안 씀."""
+    """경기·금리 환경: 물가·10년 금리·물가금리 점수·장단기 금리차·신용 스프레드. 판정에 안 씀.
+    물가·금리 점수와 신용 스프레드 6개월 변화는 판정 표의 참고 줄과 같은 계산(signals.macro_frame, chg_6m)."""
+    from .signals import chg_6m
     rows = []
+    x = _macro_now(ctx, need=False) if ctx.has("CPIAUCSL") or ctx.has("DGS10") else None
     if ctx.has("CPIAUCSL"):
-        cpi = monthly(ctx.level("CPIAUCSL"))
-        yoy = (cpi / cpi.shift(12) - 1) * 100
-        rows.append(["물가 (1년 상승률)", f"{yoy.iloc[-1]:.1f}%", f"6개월 전 {yoy.iloc[-7]:.1f}% · {cpi.index[-1]:%Y-%m}"])
+        cm = x.cpi_month
+        rows.append(["물가 (1년 상승률)", f"{x.cpi_yoy:.1f}%", f"6개월 전 {x.cpi_yoy6:.1f}% · " + (f"{cm:%Y-%m}" if pd.notna(cm) else "-")])
     if ctx.has("DGS10"):
-        y = ctx.level("DGS10")
-        chg = y.iloc[-1] - y.loc[:y.index[-1] - pd.DateOffset(months=6)].iloc[-1]
-        rows.append(["10년 금리", f"{y.iloc[-1]:.2f}%", f"6개월 {chg:+.2f}%p"])
-    try:
-        m = macro_env(ctx, {"title": ""})
-        rows.append(["물가·금리 점수", m["value"], m["status"] + " (+1 금리 크게 하락 · −1 물가 4% 초과 또는 상승 중)"])
-    except KeyError:
-        pass
+        rows.append(["10년 금리", f"{x.y10:.2f}%", f"6개월 {x.y10_chg6:+.2f}%p"])
+    if ctx.has("CPIAUCSL") and ctx.has("DGS10"):
+        sc = int(x.macro)
+        rows.append(["물가·금리 점수", f"{sc:+d}", {1: "주식 우호", 0: "중립", -1: "주식 부담"}[sc] + " (+1 금리 크게 하락 · −1 물가 4% 초과 또는 상승 중)"])
     if ctx.has("DGS10") and ctx.has("DGS3MO"):
         t = (ctx.level("DGS10") - ctx.level("DGS3MO")).dropna()
         rows.append(["장단기 금리차 (10년−3개월)", f"{t.iloc[-1]:+.2f}%p", "역전" if t.iloc[-1] < 0 else ("지난 1년 안에 역전" if t.iloc[-252:].min() < 0 else "정상")])
     if ctx.has("BAA10Y"):
         c = ctx.level("BAA10Y")
-        chg = c.iloc[-1] - c.loc[:c.index[-1] - pd.DateOffset(months=6)].iloc[-1]
-        rows.append(["회사채 신용 스프레드", f"{c.iloc[-1]:.2f}%p", f"6개월 {chg:+.2f}%p (크게 벌어진 뒤엔 오히려 반등이 많았음)"])
+        idx = ctx.level("SPY").index if ctx.has("SPY") else c.index
+        rows.append(["회사채 신용 스프레드", f"{c.reindex(idx, method='ffill').iloc[-1]:.2f}%p",
+                     f"6개월 {chg_6m(c, idx).iloc[-1]:+.2f}%p (크게 벌어진 뒤엔 오히려 반등이 많았음)"])
     else:
         rows.append(["회사채 신용 스프레드", "자료 없음", "FRED 키가 있으면 나옴"])
     bad = [r for r in rows if r[0] == "물가·금리 점수" and r[1] == "-1"]

@@ -193,9 +193,10 @@ def _event_marks(events, daily_index, rule, start) -> list:
 
 
 def _verdict_events(t: str, f: pd.DataFrame) -> list:
-    """판정 신호: 200일선 띠 국면 전환, (1배 주식) 방어 구간 켜짐·해제. 그 상태가 적용되기 시작한 날에 찍는다."""
+    """판정 신호: 200일선 띠 국면 전환, (1배 주식) 방어 구간 켜짐·해제. 그 종가로 상태가 정해진 날(다음 거래일부터 적용,
+    오늘의 판단·판정 기록과 같은 날)에 찍는다."""
     ev = []
-    up = f.up.astype(bool)
+    up = f.up_next.astype(bool)
     flip = up.ne(up.shift()) & up.shift().notna()
     base = signals.BASE.get(t, t)
     for d in up.index[flip]:
@@ -204,7 +205,7 @@ def _verdict_events(t: str, f: pd.DataFrame) -> list:
         else:
             ev.append((d, "aboveBar", "arrowDown", "caution", f"{base} 하락 국면"))
     if t in ("SPY", "QQQ", "SCHD"):
-        dfn = f.defense.astype(bool)
+        dfn = f.defense_next.astype(bool)
         fl = dfn.ne(dfn.shift()) & dfn.shift().notna()
         for d in dfn.index[fl]:
             ev.append((d, "aboveBar", "square", "hot" if dfn[d] else "info", "방어 구간" if dfn[d] else "방어 해제"))

@@ -1,17 +1,21 @@
-"""신호 통계와 종합 판단.
+"""신호 통계와 판정.
 
 1) 신호: RSI·이평·볼린저·하락폭·공포탐욕·VIX 같은 조건이 켜졌던 날 뒤에 실제로 어땠는지
    (1·3·12개월 평균, 오른 비율, 독립 사례 수, 그동안 가장 많이 빠진 폭)
-2) 종합 판단: 지표 묶음마다 상품별로 +1(늘림 쪽) / 0 / −1(줄임 쪽)을 매기고 더한다.
-   어느 묶음이 어떤 조건에서 몇 점을 주는지는 아래 함수와 '규칙·근거' 탭에 같은 내용으로 적는다.
-   점수 규칙은 1999~2026 자료를 보고 정했으므로, 같은 기간으로 잰 과거 성적은 실제보다 좋게 나올 수 있다.
+2) 판정(2026-12 새 설계): '무엇을 들고 있을까'. 2배는 200일선 ±2% 띠, 1배는 띠 + 방어 구간(월말 10개월선 아래 +
+   실업률 상승 신호), TLT는 주식·채권 상관, 대기자금은 SPY 띠. 근거는 긴 자료(1987~)에서 이긴 규칙만 (docs/redesign.md).
+   지표 묶음 점수(공포·추세·물가금리·상대강도·기술적 분석)는 참고로만 보여 준다.
+   판정 상태는 두 가지로 계산한다: '_next'(그날 종가로 정해져 다음 거래일부터 적용 = 화면·알림·판정 기록)와
+   그냥 이름(그날 적용 중인 상태 = 전날 종가로 정한 것, 과거 검증에서 그날 수익을 고를 때).
 3) 과거 비슷한 날: 오늘과 추세·RSI·공포·하락폭 상태가 같았던 날들의 이후 수익률
-통계는 실행할 때마다 다시 계산한다. 투자 권유가 아니라 정해 둔 규칙과 과거 자료의 요약이다.
+통계는 실행할 때마다 다시 계산한다. 규칙의 기준은 과거 자료를 보고 골랐으므로 같은 기간으로 잰 성적은 실제보다 좋게 나올 수 있다.
+투자 권유가 아니라 정해 둔 규칙과 과거 자료의 요약이다.
 """
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from pandas.tseries.holiday import AbstractHolidayCalendar, GoodFriday, USMemorialDay
 
 from .data import monthly
 from .technical import rsi
@@ -71,16 +75,18 @@ def episodes(mask: pd.Series, gap: int = 21) -> pd.Series:
     return pd.Series(out, index=mask.index)
 
 
-def stats(c: pd.Series, mask: pd.Series) -> dict | None:
+def stats(c: pd.Series, mask: pd.Series, avail: pd.Series | None = None) -> dict | None:
+    """avail: 신호 재료가 있는 날 (예: 공포탐욕 2011~). 주면 '평소'도 그 기간 안에서 잰다 (다른 기간과 비교하지 않게)."""
     c = c.dropna()
     mask = mask.reindex(c.index).fillna(False).astype(bool)
+    av = avail.reindex(c.index).fillna(False).astype(bool) if avail is not None else None
     ep = episodes(mask)
     if mask.sum() < 5:
         return None
     out = {"days": int(mask.sum()), "eps": int(ep.sum())}
     for h in H:
         f = fwd(c, h)
-        base, sig, first = f.dropna(), f[mask].dropna(), f[ep].dropna()
+        base, sig, first = (f[av] if av is not None else f).dropna(), f[mask].dropna(), f[ep].dropna()
         if len(sig) < 5:
             out[str(h)] = None
             continue
@@ -92,21 +98,113 @@ def stats(c: pd.Series, mask: pd.Series) -> dict | None:
     return out
 
 
-def band_state(px: pd.Series, n: int = 200, band: float = 0.02) -> pd.Series:
+# ---------- 판정 상태: _raw = 그날 종가로 정한 상태(다음 거래일부터 적용, 화면·알림) / _state = 그날 적용 중인 상태(과거 검증)
+class _MonthEndHolidays(AbstractHolidayCalendar):
+    # 달의 마지막 평일이 미국 휴장일일 수 있는 휴일만 (예: 2027-05-31 메모리얼 데이, 2024-03-29 성금요일). 다른 휴일은 달 끝에 오지 않는다
+    rules = [GoodFriday, USMemorialDay]
+
+
+def bdays_left_in_month(d) -> int:
+    """d 다음 날부터 이번 달 끝까지 남은 거래일 수. 0이면 d가 이번 달 마지막 거래일(월말 값 확정)."""
+    end = d + pd.offsets.MonthEnd(0)
+    days = pd.bdate_range(d + pd.Timedelta(days=1), end)
+    return len(days.difference(_MonthEndHolidays().holidays(d, end)))
+
+
+def month_done(d) -> bool:
+    return bdays_left_in_month(d) == 0
+
+
+def band_raw(px: pd.Series, n: int = 200, band: float = 0.02) -> pd.Series:
     """200일선보다 2% 넘게 위로 가면 '상승 국면', 2% 넘게 아래로 가면 '하락 국면'. 그 사이에선 앞 상태 유지(자주 안 바뀜).
-    그날 종가로 정하고 다음 날부터 적용한다."""
+    그날 종가로 정한 상태 = 다음 거래일부터 적용."""
     ma = px.rolling(n).mean()
     st = pd.Series(np.nan, index=px.index)
     st[px > ma * (1 + band)] = 1.0
     st[px < ma * (1 - band)] = 0.0
-    return st.ffill().fillna(0).astype(bool).shift(1).fillna(False).astype(bool)
+    return st.ffill().fillna(0).astype(bool)
+
+
+def band_state(px: pd.Series, n: int = 200, band: float = 0.02) -> pd.Series:
+    """그날 적용 중인 국면 (전날 종가로 정한 것). 과거 검증은 이것으로 그날 수익을 고른다."""
+    return band_raw(px, n, band).astype(float).shift(1).fillna(0.0).astype(bool)
+
+
+def m10_raw(px: pd.Series) -> pd.Series:
+    """그날 종가까지 끝난 마지막 달의 '월말 종가 > 10개월 평균'. 달의 마지막 거래일 종가로 정하고 다음 거래일부터 적용
+    (월말이 주말·휴장일이어도 그 달 마지막 거래일 기준). 10개월이 안 찬 초기는 위(방어 아님)로 본다."""
+    me = px.resample("ME").last()
+    ma = me.rolling(10).mean()
+    sig = (me > ma).astype(float).where(ma.notna())
+    last = px.index.to_series().resample("ME").last()      # 각 달의 마지막 거래일
+    ok = last.notna() & me.notna()
+    sig = pd.Series(sig[ok].values, index=pd.DatetimeIndex(last[ok].values))
+    if len(sig) and not month_done(px.index[-1]):
+        sig = sig.iloc[:-1]                                # 이번 달은 아직 안 끝남
+    return sig.reindex(px.index).ffill().fillna(1.0).astype(bool)
 
 
 def m10_state(px: pd.Series) -> pd.Series:
-    """월말 종가가 10개월 평균 위면 True. 다음 거래일부터 그 달 말까지 유지."""
-    me = px.resample("ME").last()
-    sig = me > me.rolling(10).mean()
-    return sig.reindex(px.index.union(sig.index)).ffill().reindex(px.index).shift(1).fillna(True).astype(bool)
+    """그날 적용 중인 10개월선 상태 (지난달 마지막 거래일 종가로 정한 것)."""
+    return m10_raw(px).astype(float).shift(1).fillna(1.0).astype(bool)
+
+
+def _after_close(idx: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    """각 날짜 종가 뒤 '다음 거래일에 적용될 값'을 찾을 기준일: 그날이 달의 마지막 거래일이면 그달 말일(월말 판정), 아니면 그날."""
+    if not len(idx):
+        return idx
+    per = idx.to_period("M")
+    last = np.r_[np.asarray(per[1:] != per[:-1]), [month_done(idx[-1])]]
+    return pd.DatetimeIndex(np.where(last, (idx + pd.offsets.MonthEnd(0)).values, idx.values))
+
+
+def sahm_series(ctx) -> pd.Series:
+    """실업률 상승 신호(삼의 법칙) 월별 값(자료 달 기준): 실업률 3개월 평균 − 지난 12개월 동안의 3개월 평균 최저.
+    0.5%p 이상이면 켜짐. 빠진 달(2025-10)은 앞뒤로 메운다."""
+    u3 = monthly(ctx.level("UNRATE")).rolling(3).mean()
+    return (u3 - u3.shift(1).rolling(12).min()).dropna()
+
+
+def sahm_in_effect(s: pd.Series) -> pd.Series:
+    """판정에 쓰는 실업률 신호: M월 자료는 M+1월 초에 발표되고, 방어 구간은 월말에만 바뀌므로 M+1월 말부터 반영
+    (index = 반영 시작일). 그래서 새 발표가 판정을 바꾸는 건 그달 말 종가부터다."""
+    return s.set_axis(s.index + pd.offsets.MonthEnd(2))
+
+
+def chg_6m(s: pd.Series, idx) -> pd.Series:
+    """각 날짜의 값 − 달력으로 6개월 전 값(그날 또는 그 전 마지막 값). 판정 표·카드·요약이 같은 식을 쓴다."""
+    s = s.dropna().sort_index()
+    now = s.reindex(idx, method="ffill").values
+    past = s.reindex(idx - pd.DateOffset(months=6), method="ffill").values
+    return pd.Series(now - past, index=idx)
+
+
+def macro_frame(ctx, idx) -> pd.DataFrame:
+    """물가·금리 점수 재료 (판정 표·경기 카드·요약이 같은 값을 쓰도록 한 곳에서 계산).
+    - 물가: CPI는 다음 달 중순에 발표되므로 과거 날짜에는 그때부터 안다고 본다. 마지막 날(화면)은 이미 발표된 가장 최근 달.
+      빠진 달(2025-10)은 앞뒤로 메운다
+    - 10년 금리 변화: 달력으로 6개월 전과 비교 (검증의 '월말 6개월 변화'와 같은 뜻)"""
+    out = pd.DataFrame(index=idx)
+    if ctx.has("CPIAUCSL"):
+        c = monthly(ctx.level("CPIAUCSL"))
+        yoy = (c / c.shift(12) - 1) * 100
+        lag = lambda x: x.set_axis(x.index + pd.DateOffset(months=1, days=14)).reindex(idx, method="ffill")
+        out["cpi_yoy"], out["cpi_yoy6"] = lag(yoy), lag(yoy.shift(6))
+        out["cpi_month"] = lag(pd.Series(c.index, index=c.index))
+        if len(idx) and len(yoy.dropna()) > 6:
+            out.loc[idx[-1], ["cpi_yoy", "cpi_yoy6"]] = [yoy.iloc[-1], yoy.iloc[-7]]
+            out.loc[idx[-1], "cpi_month"] = c.index[-1]
+    else:
+        out["cpi_yoy"] = out["cpi_yoy6"] = np.nan
+    out["infl_bad"] = (out.cpi_yoy > 4) | (out.cpi_yoy > out.cpi_yoy6)
+    if ctx.has("DGS10"):
+        y = ctx.level("DGS10")
+        out["y10"], out["y10_chg6"] = y.reindex(idx, method="ffill"), chg_6m(y, idx)
+    else:
+        out["y10"] = out["y10_chg6"] = np.nan
+    out["rate_fall"] = out.y10_chg6 < -0.5
+    out["macro"] = out.rate_fall.astype(int) - out.infl_bad.astype(int)
+    return out
 
 
 def _wk_rsi(c: pd.Series) -> pd.Series:
@@ -130,36 +228,31 @@ def market_frame(ctx) -> pd.DataFrame:
         m["rel"] = q
         m["rel_up"] = (q > q.rolling(200).mean()) & (q / q.shift(126) > 1)
     m["spy_rsi"] = rsi(ctx.level("SPY")).reindex(idx)
-    # 물가: CPI는 다음 달 중순에 발표되므로 그때부터 안다고 본다. 빠진 달(2025-10)은 앞뒤로 메운다
-    if ctx.has("CPIAUCSL"):
-        c = monthly(ctx.level("CPIAUCSL"))
-        yoy = c / c.shift(12) - 1
-        lag = lambda x: x.set_axis(x.index + pd.DateOffset(months=1, days=14)).reindex(idx, method="ffill")
-        m["cpi_yoy"], m["cpi_yoy6"] = lag(yoy) * 100, lag(yoy.shift(6)) * 100
-        m["cpi_month"] = lag(pd.Series(c.index, index=c.index))
-    else:
-        m["cpi_yoy"] = m["cpi_yoy6"] = np.nan
-    m["infl_bad"] = (m.cpi_yoy > 4) | (m.cpi_yoy > m.cpi_yoy6)
-    if ctx.has("DGS10"):
-        y = ctx.level("DGS10").reindex(idx, method="ffill")
-        m["y10"], m["y10_chg6"] = y, y - y.shift(126)
-    else:
-        m["y10"] = m["y10_chg6"] = np.nan
-    m["rate_fall"] = m.y10_chg6 < -0.5
-    m["macro"] = m.rate_fall.astype(int) - m.infl_bad.astype(int)
-    # 실업률 상승 신호(삼의 법칙): 실업률 3개월 평균 − 지난 12개월 동안의 3개월 평균 최저. 0.5%p 이상이면 켜짐.
-    # 다음 달 초에 발표되므로 그다음 달 말부터 안다고 본다. 빠진 달(2025-10)은 앞뒤로 메운다
+    # 물가·금리 점수 (참고): 경기 카드와 같은 계산
+    for k, v in macro_frame(ctx, idx).items():
+        m[k] = v
+    # 실업률 상승 신호(삼의 법칙). sahm = 그날 적용 중인 값(과거 검증), sahm_next = 그날 종가 뒤 다음 거래일에 적용될 값(화면·알림)
     if ctx.has("UNRATE"):
-        u3 = monthly(ctx.level("UNRATE")).rolling(3).mean()
-        sahm = u3 - u3.shift(1).rolling(12).min()
-        m["sahm"] = sahm.set_axis(sahm.index + pd.offsets.MonthEnd(2)).reindex(idx, method="ffill")
+        s = sahm_series(ctx)
+        av = sahm_in_effect(s)
+        nxt = pd.Series(av.reindex(_after_close(idx), method="ffill").values, index=idx)
+        m["sahm_next"] = nxt
+        # 적용 중인 값 = 전 거래일 종가 뒤 정해진 값. 말일이 거래일인 달도 새 값은 다음 거래일부터 (10개월선과 같은 날 바뀜)
+        cur = nxt.shift(1)
+        if len(idx):
+            cur.iloc[0] = av.reindex(idx[:1], method="ffill").iloc[0]
+        m["sahm"] = cur
+        m.attrs["sahm_latest"] = (float(s.iloc[-1]), s.index[-1]) if len(s) else None   # 가장 최근 발표 (아직 판정 반영 전일 수 있음)
     else:
-        m["sahm"] = np.nan
+        m["sahm"] = m["sahm_next"] = np.nan
     m["sahm_on"] = m.sahm >= 0.5
     # 참고용: 장단기 금리차(10년 − 3개월), 회사채 신용 스프레드(BAA − 10년)
     m["term"] = ((ctx.level("DGS10") - ctx.level("DGS3MO")).dropna().reindex(idx, method="ffill")
                  if ctx.has("DGS10") and ctx.has("DGS3MO") else np.nan)
-    m["credit"] = ctx.level("BAA10Y").reindex(idx, method="ffill") if ctx.has("BAA10Y") else np.nan
+    if ctx.has("BAA10Y"):
+        m["credit"], m["credit_chg6"] = ctx.level("BAA10Y").reindex(idx, method="ffill"), chg_6m(ctx.level("BAA10Y"), idx)
+    else:
+        m["credit"] = m["credit_chg6"] = np.nan
     m["fear"] = (m.fg < 25) | (m.vix > 30)
     m["extreme"] = (m.fg < 15) | (m.vix > 35)
     m["greed"] = (m.fg > 75) & (m.spy_rsi > 70)
@@ -183,10 +276,13 @@ def product_frame(ctx, t: str, m: pd.DataFrame) -> pd.DataFrame:
     f["hi52"] = b >= b.rolling(252).max()
     f["gc"] = (f.ma50 > f.ma200) & (f.ma50.shift(5) <= f.ma200.shift(5))
     f["dc"] = (f.ma50 < f.ma200) & (f.ma50.shift(5) >= f.ma200.shift(5))
-    f["up"] = band_state(b)       # 상승 국면 (2배 보유 조건)
-    f["m10"] = m10_state(b)       # 월말 10개월선 위
+    f["up"] = band_state(b)       # 상승 국면 (2배 보유 조건) — 그날 적용 중 (과거 검증)
+    f["m10"] = m10_state(b)       # 월말 10개월선 위 — 그날 적용 중
+    f["up_next"] = band_raw(b)    # 그날 종가로 정해져 다음 거래일부터 적용 (화면·알림·판정 기록)
+    f["m10_next"] = m10_raw(b)
     f = f.join(m, how="left")
     f["defense"] = (~f.m10) & f.sahm_on.fillna(False).astype(bool)  # 월말 10개월선 아래 + 실업률 상승 신호
+    f["defense_next"] = (~f.m10_next) & (f.sahm_next >= 0.5)
     return f
 
 
@@ -220,6 +316,9 @@ SIGNALS = [
 ]
 
 
+FG_SIGNALS = {"fg25", "fg15", "fg75", "fear_down", "hot"}  # 공포탐욕(2011~)이 들어간 신호: '평소'도 2011년 이후로 잰다
+
+
 def signal_report(ctx, frames: dict) -> dict:
     """상품별: 모든 신호의 과거 통계와 오늘 켜졌는지."""
     out = {}
@@ -230,7 +329,7 @@ def signal_report(ctx, frames: dict) -> dict:
                 mask = fn(f).fillna(False).astype(bool)
             except Exception:
                 continue
-            st = stats(f.close, mask)
+            st = stats(f.close, mask, f.fg.notna() if sid in FG_SIGNALS else None)
             if st is None:
                 continue
             rows.append({"id": sid, "name": name, "side": side, "on": bool(mask.iloc[-1]), **st})
@@ -284,10 +383,10 @@ def group_scores(ctx, frames: dict, m: pd.DataFrame, ta_today: dict | None = Non
                        "SCHD": "공포 구간: " + _sig(REPORT, "SCHD", "fg25") if fear.iloc[-1] else "공포·과열 아님",
                        "QQQ": ("공포 구간이지만 QQQ가 200일선보다 10% 넘게 아래 → 과거 이런 깊은 하락 추세에선 성과가 나빠 점수 안 줌" if fear.iloc[-1] and g["QQQ"].iloc[-1] == 0
                                else "공포 구간: " + _sig(REPORT, "QQQ", "fg25") if fear.iloc[-1] else "공포·과열 아님"),
-                       "SSO": ("과열 구간에 2배 추격은 자제" if greed.iloc[-1] else "상승 추세 속 공포 = 눌림" if g["SSO"].iloc[-1] > 0
-                               else "공포 구간이지만 SPY가 200일선 아래 → 2배는 하락 단계 규칙에 맡김" if fear.iloc[-1] else "공포·과열 아님"),
-                       "QLD": ("과열 구간에 2배 추격은 자제" if greed.iloc[-1] else "상승 추세 속 공포 = 눌림" if g["QLD"].iloc[-1] > 0
-                               else "공포 구간이지만 QQQ가 200일선 아래 → 2배는 하락 단계 규칙에 맡김" if fear.iloc[-1] else "공포·과열 아님"),
+                       "SSO": ("과열 구간" if greed.iloc[-1] else "상승 추세 속 공포 = 눌림" if g["SSO"].iloc[-1] > 0
+                               else "공포 구간이지만 SPY가 200일선 아래 (2배는 띠 규칙대로)" if fear.iloc[-1] else "공포·과열 아님"),
+                       "QLD": ("과열 구간" if greed.iloc[-1] else "상승 추세 속 공포 = 눌림" if g["QLD"].iloc[-1] > 0
+                               else "공포 구간이지만 QQQ가 200일선 아래 (2배는 띠 규칙대로)" if fear.iloc[-1] else "공포·과열 아님"),
                        "TLT": "극단적 공포 + 주식·채권이 반대로 움직이는 중 → 채권으로 피신하는 돈이 몰리기 쉬움" if g["TLT"].iloc[-1] > 0 else "극단적 공포가 아니거나 채권이 주식과 같이 움직이는 중",
                        "CASH": "공포 구간 → 대기자금을 쓰는 쪽" if fear.iloc[-1] else "과열 구간 → 대기자금은 아껴 둠" if greed.iloc[-1] else "보통",
                    }})
@@ -371,7 +470,7 @@ def group_scores(ctx, frames: dict, m: pd.DataFrame, ta_today: dict | None = Non
     g["CASH"] = (c > 0).astype(float)
     cv = c.iloc[-1]
     groups.append({"id": "hedge", "name": "채권 방어력 (주식·채권 상관)", "strength": "강함",
-                   "what": "최근 60일 SPY와 TLT가 반대로 움직였는지(상관 마이너스) 본다. 과거 상관이 −0.3보다 낮을 때 주식이 3개월에 5% 넘게 빠지면 TLT가 81% 확률로 올라 방어해 줬고, 상관이 +0.3보다 높을 때는 12%만 올랐다.",
+                   "what": "최근 60일 SPY와 TLT가 반대로 움직였는지(상관 마이너스) 본다. 과거(2002~) 상관이 −0.3보다 낮을 때 주식이 3개월에 5% 넘게 빠지면 TLT가 대부분(약 80%) 올라 방어해 줬고, 그 외엔 절반도 안 됐다(약 40%).",
                    "now": f"상관 {cv:+.2f}",
                    "hist": g, "why": {
                        "TLT": "주식과 반대로 움직이는 중 → 주식 하락 때 방어 기대 큼" if cv < -0.3 else "주식과 같이 움직이는 중 → 방어 기대 낮음" if cv > 0 else "상관이 약해 방어 효과 애매",
@@ -385,12 +484,13 @@ def group_scores(ctx, frames: dict, m: pd.DataFrame, ta_today: dict | None = Non
         for t in ("QQQ", "QLD"):
             g[t] = ru.astype(float)
         rnow = m.rel.iloc[-1] / m.rel.iloc[-127] - 1
-        groups.append({"id": "rel", "name": "상대강도 (QQQ/SPY)", "strength": "약함",
-                       "what": "QQQ가 SPY보다 강한 흐름(비율이 200일선 위 + 6개월 상승)이면 기술주 쪽에 +1. 과거 이 흐름은 약하게나마 이어졌다(3개월 뒤 QQQ 우위 +1.1%p). 배당주(SCHD)는 오히려 오른 뒤 뒤처지는 경향이라 이 방식을 쓰지 않는다.",
+        rel_note = " (과거엔 이 흐름 뒤에도 QQQ 우위가 더 커지지 않았음)"
+        groups.append({"id": "rel", "name": "상대강도 (QQQ/SPY)", "strength": "근거 없음",
+                       "what": "QQQ가 SPY보다 강한 흐름(비율이 200일선 위 + 6개월 상승)인지 보여 주기만 한다. 과거 이 흐름 뒤 3개월 QQQ 우위는 다른 때보다 크지 않았다(나스닥100/S&P500 1986~: +1.6%p vs +1.8%p, ETF 1999~: +0.5%p vs +1.5%p). 배당주(SCHD)는 오히려 오른 뒤 뒤처지는 경향이 있었다.",
                        "now": f"QQQ/SPY 6개월 {rnow * 100:+.1f}%, 200일선 {'위' if m.rel.iloc[-1] > m.rel.rolling(200).mean().iloc[-1] else '아래'}",
                        "hist": g, "why": {
-                           "QQQ": "QQQ가 SPY보다 강한 흐름 유지 중" if ru.iloc[-1] else "QQQ 우위 흐름 아님",
-                           "QLD": "QQQ가 SPY보다 강한 흐름 유지 중" if ru.iloc[-1] else "QQQ 우위 흐름 아님",
+                           "QQQ": "QQQ가 SPY보다 강한 흐름 유지 중" + rel_note if ru.iloc[-1] else "QQQ 우위 흐름 아님",
+                           "QLD": "QQQ가 SPY보다 강한 흐름 유지 중" + rel_note if ru.iloc[-1] else "QQQ 우위 흐름 아님",
                            "SCHD": "배당주는 상대강도 추세가 과거에 이어지지 않아 반영 안 함",
                            **{t: "-" for t in ("SPY", "TLT", "SSO", "CASH")}}})
 
@@ -457,21 +557,63 @@ EV = {
     "lev_bad": "하락 국면에 2배를 계속 들고 있으면 최대 낙폭이 S&P500 −88%, 나스닥100 −99%까지 갔음",
     "sleeve": "대기자금 20%를 상승 국면엔 2배·하락 국면엔 현금으로 두면 S&P500 연 12.2% (하락 단계 규칙 10.5%, 바로 투자 11.3%, 현금 보관 9.9%), 최대 낙폭 −49% (바로 투자 −55%)",
     "defense": "월말 10개월선 아래 + 실업률 상승 신호일 때만 현금으로 피하면 S&P500 연 12.5% vs 계속 보유 11.3%, 최대 낙폭 −34% vs −55% (나스닥100 15.9% vs 15.0%, −71% vs −83%)",
-    "tlt": "주식이 3개월에 5% 넘게 빠질 때 TLT가 오른 비율: 상관 −0.3 미만이면 81%, +0.3 초과면 12% (2002~2026)",
 }
 
 
-def verdict_codes(f: pd.DataFrame, m: pd.DataFrame, t: str, ref_up: pd.Series | None = None) -> pd.Series:
-    """하루하루의 판정 색. g 초록(들고 있기 좋은 구간) / n 회색(보유하되 주의) / y 노랑(줄이거나 바꾸는 구간)."""
+def hedge_dest(sbc: float) -> tuple[str, str]:
+    """방어 구간에 피할 곳과 한 줄 설명. 규칙: 60일 주식·채권 상관이 0 미만이면 TLT, 아니면 현금
+    (앱 안 검증표의 'TLT(상관 마이너스일 때) 또는 현금' 줄과 같음). TLT 색(−0.3 / 0 기준)과는 다른 질문이라 기준이 다르다."""
+    if sbc != sbc:
+        return "현금", "주식·채권 상관 자료 없음"
+    if sbc < -0.3:
+        return "TLT", "주식과 반대로 움직이는 중"
+    if sbc < 0:
+        return "TLT", "규칙상 TLT지만 상관이 약해(−0.3~0) 방어 효과는 애매"
+    return "현금", "TLT가 주식과 같이 움직이는 중"
+
+
+def tlt_evidence(ctx) -> dict | None:
+    """주식(SPY)이 이후 3개월에 5% 넘게 빠졌던 날, 그동안 TLT가 오른 비율: 60일 상관 −0.3 미만인 날 vs 나머지.
+    판정 근거 문장·채권 방어력 카드·규칙 탭이 같이 쓴다 (실행할 때마다 다시 계산)."""
+    if not (ctx.has("SPY") and ctx.has("TLT")):
+        return None
+    s = ctx.level("SPY")
+    rr = pd.concat([s.pct_change(), ctx.level("TLT").pct_change()], axis=1).reindex(s.index)
+    sbc = rr.iloc[:, 0].rolling(60).corr(rr.iloc[:, 1])
+    sf, tf = fwd(s, 63), fwd(ctx.level("TLT").reindex(s.index), 63)
+    crash = (sf < -0.05) & tf.notna() & sbc.notna()
+    out = {}
+    for k, mk in (("lo", crash & (sbc < -0.3)), ("rest", crash & (sbc >= -0.3))):
+        out[k] = {"win": round(float((tf[mk] > 0).mean() * 100)) if mk.any() else None,
+                  "eps": int(episodes(mk).sum()), "days": int(mk.sum())}
+    if out["lo"]["win"] is None or out["rest"]["win"] is None:
+        return None
+    out["from"], out["to"] = int(sbc.dropna().index[0].year), int(s.index[-1].year)
+    return out
+
+
+def tlt_ev_text(ev: dict | None) -> str:
+    if not ev:
+        return "TLT 방어력 근거: 자료 부족"
+    lo, rest = ev["lo"], ev["rest"]
+    return (f"주식(SPY)이 3개월에 5% 넘게 빠졌을 때 TLT가 오른 비율: 60일 상관 −0.3 미만이면 {lo['win']}% (독립 사례 {lo['eps']}번), "
+            f"그 외엔 {rest['win']}% ({rest['eps']}번) · {ev['from']}~{ev['to']}")
+
+
+def verdict_codes(f: pd.DataFrame, m: pd.DataFrame, t: str, ref_up: pd.Series | None = None, nxt: bool = False) -> pd.Series:
+    """하루하루의 판정 색. g 초록(들고 있기 좋은 구간) / n 회색(보유하되 주의) / y 노랑(줄이거나 바꾸는 구간).
+    nxt=True: 그날 종가로 정해져 다음 거래일부터 적용되는 판정 (화면·알림·판정 기록).
+    nxt=False: 그날 적용 중이던 판정 (전날 종가로 정한 것). TLT는 그날 종가까지의 상관을 그대로 쓴다."""
     if t in ("SSO", "QLD"):
-        code = np.where(f.up, "g", "y")
+        code = np.where(f.up_next if nxt else f.up, "g", "y")
     elif t == "TLT":
         sbc = m.sbc.reindex(f.index)
         code = np.where(sbc < -0.3, "g", np.where(sbc > 0, "y", "n"))
     elif t == "CASH":
         code = np.where(ref_up, "g", "y")
     else:
-        code = np.where(f.defense, "y", np.where(f.up, "g", "n"))
+        dfn, up = (f.defense_next, f.up_next) if nxt else (f.defense, f.up)
+        code = np.where(dfn, "y", np.where(up, "g", "n"))
     return pd.Series(code, index=f.index).where(f.close.notna(), "-")
 
 
@@ -483,27 +625,46 @@ V_LABEL = {
 }
 
 
-def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_today: dict | None = None) -> dict:
+def _flip_note(f: pd.DataFrame, col: str) -> str:
+    """마지막 종가로 상태가 바뀌었으면 '(11/20 종가로 바뀜, 다음 거래일부터)'."""
+    if bool(f[col + "_next"].iloc[-1]) == bool(f[col].iloc[-1]):
+        return ""
+    return f" ({f.index[-1]:%m/%d} 종가로 바뀜, 다음 거래일부터)"
+
+
+def _sahm_pending(m: pd.DataFrame) -> str:
+    """가장 최근 발표가 판정에 쓰는 값과 켜짐·꺼짐이 다르면 한 줄 (방어 구간은 월말에만 바뀌므로 그달 말부터 반영)."""
+    lat = m.attrs.get("sahm_latest")
+    cur = m.sahm_next.iloc[-1] if "sahm_next" in m else float("nan")
+    if not lat or cur != cur or (lat[0] >= 0.5) == (cur >= 0.5):
+        return ""
+    v, mon = lat
+    return (f"실업률 상승 신호 최신 발표({mon:%Y-%m}분) {v:+.2f}%p → {'켜짐' if v >= 0.5 else '꺼짐'}. "
+            "방어 구간은 월말에만 바뀌므로 이번 달 말 종가부터 판정에 반영")
+
+
+def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_today: dict | None = None,
+            tev: dict | None = None) -> dict:
     """새 판정: '언제 살까'가 아니라 '무엇을 들고 있을까'. 근거는 긴 자료(1987~)에서 이긴 규칙만.
     - 2배(SSO·QLD): 기초지수 200일선 ±2% 띠 상승 국면이면 보유, 하락 국면이면 쉼
     - 1배(SPY·QQQ·SCHD): 상승 국면 보유 / 하락 국면 보유하되 주의 / 월말 10개월선 아래 + 실업률 상승 신호면 방어 구간
     - TLT: 주식·채권 상관으로 방어처 적합 여부
     - 대기자금: SPY 상승 국면이면 2배(SSO)로, 하락 국면이면 현금으로
-    공포탐욕·물가·금리 점수·기술적 분석·하락 단계 규칙은 참고로 보여 준다."""
+    판정은 마지막 종가로 정한 것(다음 거래일부터 적용)이다. 공포탐욕·물가·금리 점수·기술적 분석·하락 단계 규칙은 참고로 보여 준다."""
     G = {g["id"]: g for g in groups}
     fear, greed = bool(m.fear.iloc[-1]), bool(m.greed.iloc[-1])
     sbc = float(m.sbc.iloc[-1])
     mac = int(np.nan_to_num(m.macro.iloc[-1]))
+    pending = _sahm_pending(m)
     rows = []
 
     def ref_common(t):
         r = []
         mood = mood_name(m.fg.iloc[-1], m.vix.iloc[-1], fear, greed)
-        r.append("심리: " + (mood + " (과거엔 이후 1년 성과가 평소보다 좋았음)" if fear else "과열 (과거엔 이후 3개월이 평소보다 약했음)" if greed
+        r.append("심리: " + (mood + " (과거엔 이후 3개월 성과가 평소보다 좋았음)" if fear else "과열 (과거엔 이후 3개월이 평소보다 약했음)" if greed
                             else mood)
                  + f" · 물가·금리 점수 {mac:+d}")
-        tv_, cv_ = m.term.iloc[-1], m.credit.iloc[-1]
-        cchg = cv_ - m.credit.shift(126).iloc[-1] if cv_ == cv_ else float("nan")
+        tv_, cv_, cchg = m.term.iloc[-1], m.credit.iloc[-1], m.credit_chg6.iloc[-1]
         r.append("경기: " + (f"장단기 금리차 {tv_:+.2f}%p" + (" (역전)" if tv_ < 0 else "") if tv_ == tv_ else "장단기 금리차 자료 없음")
                  + (f" · 신용 스프레드 {cv_:.2f}%p (6개월 {cchg:+.2f}%p)" if cv_ == cv_ else " · 신용 스프레드 자료 없음 (FRED_API_KEY 필요)"))
         for gid in ("ta", "rel"):
@@ -517,12 +678,13 @@ def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_toda
             continue
         f = frames[t]
         b = BASE.get(t, t)
-        code = verdict_codes(f, m, t).iloc[-1]
+        code = verdict_codes(f, m, t, nxt=True).iloc[-1]
         dist = f.base.iloc[-1] / f.ma200.iloc[-1] - 1
+        flip = _flip_note(f, "up")
         why, notes, tags = [], ref_common(t), []
         if t in ("SSO", "QLD"):
             verdict, tone = V_LABEL["lev"][code]
-            why.append(f"{b}가 200일선 대비 {dist * 100:+.1f}% → " + ("상승 국면 (2% 넘게 위로 올라선 뒤 아직 2% 넘게 내려가지 않음)" if code == "g" else "하락 국면 (2% 넘게 내려간 뒤 아직 2% 넘게 회복하지 않음)"))
+            why.append(f"{b}가 200일선 대비 {dist * 100:+.1f}% → " + ("상승 국면 (2% 넘게 위로 올라선 뒤 아직 2% 넘게 내려가지 않음)" if code == "g" else "하락 국면 (2% 넘게 내려간 뒤 아직 2% 넘게 회복하지 않음)") + flip)
             why.append(EV["lev"] if code == "g" else EV["lev_bad"] + ". 이 구간엔 1배로 바꾸거나 현금으로 쉬는 쪽이 나았음")
             notes.append("내 하락 단계 규칙: " + G["tier"]["why"][t] + " (과거 비교: " + EV["sleeve"] + ")")
             if f.vol.iloc[-1] > 0.35:
@@ -530,32 +692,37 @@ def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_toda
         elif t == "TLT":
             verdict, tone = V_LABEL["tlt"][code]
             why.append(f"60일 주식·채권 상관 {sbc:+.2f} → " + ("반대로 움직이는 중" if code == "g" else "같이 움직이는 중" if code == "y" else "관계 약함"))
-            why.append(EV["tlt"])
-            dfn = [x for x in ("SPY", "QQQ", "SCHD") if x in frames and frames[x].defense.iloc[-1]]
+            why.append(tlt_ev_text(tev))
+            dfn = [x for x in ("SPY", "QQQ", "SCHD") if x in frames and frames[x].defense_next.iloc[-1]]
             if dfn:
-                why.append(f"{', '.join(dfn)} 방어 구간 → 피할 곳으로 " + ("TLT가 적합" if code == "g" else "TLT보다 현금이 나음"))
+                dest, note = hedge_dest(sbc)
+                why.append(f"{', '.join(dfn)} 방어 구간 → 피할 곳: {dest} ({note}, 규칙: 상관 0 미만이면 TLT)")
         else:
             verdict, tone = V_LABEL["eq"][code]
-            m10 = bool(f.m10.iloc[-1])
-            sv = f.sahm.iloc[-1]
-            why.append(f"200일선 대비 {dist * 100:+.1f}% → " + ("상승 국면" if f.up.iloc[-1] else "하락 국면") + f" · 월말 10개월선 {'위' if m10 else '아래'} · 실업률 상승 신호 "
+            m10 = bool(f.m10_next.iloc[-1])
+            sv = f.sahm_next.iloc[-1]
+            why.append(f"200일선 대비 {dist * 100:+.1f}% → " + ("상승 국면" if f.up_next.iloc[-1] else "하락 국면") + flip
+                       + f" · 월말 10개월선 {'위' if m10 else '아래'}" + _flip_note(f, "m10") + " · 실업률 상승 신호 "
                        + (f"{sv:+.2f}%p ({'켜짐' if sv >= 0.5 else '꺼짐'}, 0.5 이상이면 켜짐)" if sv == sv else "자료 없음"))
             if code == "y":
-                why.append(EV["defense"] + ". 피할 곳: " + ("TLT (주식과 반대로 움직이는 중)" if sbc < 0 else "현금 (TLT가 주식과 같이 움직이는 중)"))
+                dest, note = hedge_dest(sbc)
+                why.append(EV["defense"] + f". 피할 곳: {dest} ({note})")
             elif code == "n":
                 why.append("하락 국면이지만 방어 조건(월말 10개월선 아래 + 실업률 상승 신호)은 아님 → 계속 보유가 과거엔 나았음 (시장을 떠나 있는 비용이 컸음)")
             else:
                 why.append("상승 국면 → 계속 보유")
-            if code != "g":
+            if pending:
+                why.append(pending)
+            if code == "y":   # 방어 구간만: 회색(하락 국면)은 실제 ETF에서 이후 3개월 최악 낙폭이 초록과 비슷했음 (판정 기록 표)
                 tags.append("낙폭 위험 큼")
         rows.append({"id": t, "name": NAMES[t], "verdict": verdict, "tone": tone, "tags": tags, "why": why, "notes": notes,
                      "score": None, "tilt": {g["id"]: int(g["hist"][t].iloc[-1]) for g in groups if t in g["hist"]},
                      "total": None, "analog": an.get(t), "bt": []})
     if "SPY" in frames:
         f = frames["SPY"]
-        code = "g" if f.up.iloc[-1] else "y"
+        code = "g" if f.up_next.iloc[-1] else "y"
         verdict, tone = V_LABEL["cash"][code]
-        why = [("SPY 상승 국면 → 대기자금을 2배(SSO)로 운용" if code == "g" else "SPY 하락 국면 → 대기자금은 현금으로 보관 (기준금리 이자)"), EV["sleeve"]]
+        why = [("SPY 상승 국면 → 대기자금을 2배(SSO)로 운용" if code == "g" else "SPY 하락 국면 → 대기자금은 현금으로 보관 (기준금리 이자)") + _flip_note(f, "up"), EV["sleeve"]]
         notes = ["내 하락 단계 규칙: " + G["tier"]["why"]["CASH"], "QQQ 쪽으로 운용하고 싶으면 QLD 판정(QQQ 국면)을 보면 됨"]
         rows.append({"id": "CASH", "name": NAMES["CASH"], "verdict": verdict, "tone": tone, "tags": [], "why": why, "notes": notes,
                      "score": None, "tilt": {g["id"]: int(g["hist"]["CASH"].iloc[-1]) for g in groups}, "total": None, "analog": None, "bt": []})
@@ -707,22 +874,25 @@ def market_summary(m: pd.DataFrame, frames: dict, groups: list[dict], comb: dict
     out = []
     fg, vix, c = m.fg.iloc[-1], m.vix.iloc[-1], m.sbc.iloc[-1]
     if m.fear.iloc[-1]:
-        out.append(f"심리: 공포 구간 (공포탐욕 {fg:.0f}, VIX {vix:.1f}). 과거엔 이런 때 1년 뒤 성과가 평소보다 좋았지만, 그 전에 더 빠지는 경우도 흔했다.")
+        out.append(f"심리: 공포 구간 (공포탐욕 {fg:.0f}, VIX {vix:.1f}). 과거엔 이런 때 3개월 뒤 성과가 평소보다 좋았지만, 그 전에 더 빠지는 경우도 흔했다.")
     elif m.greed.iloc[-1]:
         out.append(f"심리: 과열 구간 (공포탐욕 {fg:.0f}, SPY RSI {m.spy_rsi.iloc[-1]:.0f}). 과거엔 이후 3개월 수익이 평소보다 낮았다.")
     else:
         out.append(f"심리: {mood_name(fg, vix, False, False)} (공포탐욕 {fg:.0f}, VIX {vix:.1f}).")
-    sv = m.sahm.iloc[-1]
+    sv = m.sahm_next.iloc[-1]
     if sv == sv:
-        out.append(f"경기: 실업률 상승 신호 {sv:+.2f}%p ({'켜짐 → 10개월선 아래인 주식은 방어 구간' if sv >= 0.5 else '꺼짐'}, 0.5 이상이면 켜짐).")
+        out.append(f"경기: 실업률 상승 신호 {sv:+.2f}%p ({'켜짐 → 월말 10개월선 아래인 주식은 방어 구간' if sv >= 0.5 else '꺼짐'}, 0.5 이상이면 켜짐)."
+                   + (" " + _sahm_pending(m) + "." if _sahm_pending(m) else ""))
     if m.cpi_yoy.notna().iloc[-1]:
         out.append(f"참고 · 물가·금리: 10년 금리 6개월 {m.y10_chg6.iloc[-1]:+.2f}%p, 물가 1년 {m.cpi_yoy.iloc[-1]:.1f}% (6개월 전 {m.cpi_yoy6.iloc[-1]:.1f}%) → 점수 {int(m.macro.iloc[-1]):+d}.")
     tr = [f"{t} {'위' if frames[t].base.iloc[-1] > frames[t].ma200.iloc[-1] else '아래'}" for t in ("SPY", "QQQ") if t in frames]
     out.append("추세: 200일선 " + ", ".join(tr) + ".")
-    out.append(f"채권: 주식·채권 60일 상관 {c:+.2f} → " + ("TLT가 주식 하락을 막아 줄 가능성 높음." if c < -0.3 else "TLT 방어 기대 낮음, 방어는 현금 쪽." if c > 0 else "방어 효과 애매."))
+    dest, _ = hedge_dest(c)
+    out.append(f"채권: 주식·채권 60일 상관 {c:+.2f} → " + ("TLT가 주식 하락을 막아 줄 가능성 높음." if c < -0.3 else "TLT 방어 기대 낮음." if c > 0 else "방어 효과 애매.")
+               + f" 방어 구간에 피할 곳은 {dest} (상관 0 미만이면 TLT).")
     rows = comb["rows"]
     out.append("판정: " + " · ".join(f"{r['id'] if r['id'] != 'CASH' else '대기자금'} {r['verdict']}" for r in rows) + ".")
-    out.append("판정은 200일선 ±2% 띠와 월말 기준이라 상품마다 1년에 2번 안팎만 바뀝니다 (TLT는 회색을 자주 오감).")
+    out.append("판정은 마지막 종가로 정해 다음 거래일부터 적용합니다. 200일선 ±2% 띠와 월말 기준이라 상품마다 1년에 2번 안팎만 바뀝니다 (TLT는 회색을 자주 오감).")
     return out
 
 
@@ -734,10 +904,11 @@ def build_all(ctx, ta_today: dict | None) -> tuple[dict, dict, pd.DataFrame]:
     REPORT = signal_report(ctx, frames)
     groups = group_scores(ctx, frames, m, ta_today)
     an = analogs(frames)
-    comb = combine(groups, frames, m, an, ta_today)
+    tev = tlt_evidence(ctx)
+    comb = combine(groups, frames, m, an, ta_today, tev)
     view = [{**{k: v for k, v in g.items() if k != "hist"}, "tilt": {t: int(s.iloc[-1]) for t, s in g["hist"].items()}} for g in groups]
     tier = ctx.rules.get("tiers", [{"drawdown": 0.10}])[0]["drawdown"] if ctx.rules else 0.10
-    return {"groups": view, "combine": comb, "signals": REPORT, "walk": walkforward_report(frames),
+    return {"groups": view, "combine": comb, "signals": REPORT, "walk": walkforward_report(frames), "tlt_ev": tev,
             "vhist": (vh := verdict_history(frames, m, tier)),
             "bt": verdict_backtest(ctx, frames, m, ctx.level("DFF") if ctx.has("DFF") else (ctx.level("DGS2") if ctx.has("DGS2") else None)),
             "summary": market_summary(m, frames, groups, comb)}, frames, m
@@ -748,7 +919,8 @@ TONE_CODE = {"buy": "g", "hold": "n", "caution": "y"}
 
 
 def verdict_history(frames: dict, m: pd.DataFrame, tier: float = 0.10, start: str = "2003-01-01") -> dict:
-    """상품별 일별 판정 색(g / n / y / -)과 색별 이후 성적·바뀌는 빈도. 오늘의 판단과 같은 규칙, 그날까지의 자료만."""
+    """상품별 일별 판정 색(g / n / y / -)과 색별 이후 성적·바뀌는 빈도. 오늘의 판단과 같은 규칙, 그날까지의 자료만.
+    날짜마다 그날 종가 뒤 화면에 보였을 판정(다음 거래일부터 적용)을 찍는다. 성적은 다음 날 종가에 산 것으로 잰다."""
     idx = m.index[m.index >= start]
     mm = m.reindex(idx)
     out = {"dates": [d.strftime("%Y-%m-%d") for d in idx], "prod": {}}
@@ -757,7 +929,7 @@ def verdict_history(frames: dict, m: pd.DataFrame, tier: float = 0.10, start: st
         if src not in frames:
             continue
         f = frames[src].reindex(idx)
-        code = verdict_codes(f, mm, t, f.up if t == "CASH" else None)
+        code = verdict_codes(f, mm, t, f.up_next if t == "CASH" else None, nxt=True)
         valid = code != "-"
         px = frames["SSO" if t == "CASH" and "SSO" in frames else src].close
         st = {}
