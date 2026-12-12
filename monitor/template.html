@@ -148,6 +148,42 @@ details.card.fold[open] > summary{margin-bottom:6px}
 .lwh b{color:var(--text)}
 .lwh .chip{font-size:10px;padding:0 6px;margin:0 2px 0 0}
 #lw-help summary{font-size:12px;color:var(--muted);margin-top:4px}
+/* 접는 설명 · 펼치는 칸 */
+.keyrow{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--text2);margin:0 0 10px}
+.keyrow span{display:inline-flex;align-items:center;gap:5px}
+.keyrow i{width:10px;height:10px;border-radius:50%;display:inline-block}
+details.more{margin:4px 0 8px;font-size:13px;color:var(--text2)}
+details.more > summary{display:inline-block;font-size:12px;color:var(--accent);margin:0;list-style:none}
+details.more > summary::-webkit-details-marker{display:none}
+details.more > summary::after{content:' ▾'}
+details.more[open] > summary::after{content:' ▴'}
+details.more[open] > summary{margin-bottom:4px}
+details.more p{margin:4px 0}
+details.more ul{margin:4px 0;padding-left:18px}
+details.more li{margin:3px 0;line-height:1.55}
+.jc .brief{font-size:13px;color:var(--text);margin:4px 0 0;font-variant-numeric:tabular-nums}
+.jc details.more{margin-bottom:0}
+.lab2{font-size:12px;font-weight:700;color:var(--muted);margin-top:6px}
+.accs{padding:0 14px}
+details.acc{border-top:1px solid var(--line)}
+details.acc:first-child{border-top:0}
+details.acc > summary{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 0;margin:0;cursor:pointer}
+details.acc > summary::-webkit-details-marker{display:none}
+details.acc > summary::after{content:'+';font-size:20px;line-height:1;color:var(--muted)}
+details.acc[open] > summary::after{content:'−'}
+.at{display:block;font-size:16px;font-weight:650;color:var(--text)}
+.an{display:block;font-size:12px;color:var(--muted)}
+.ab{padding:0 0 14px}
+.ab h3{font-size:15px;margin:12px 0 4px}
+.ab ul{padding-left:18px}
+.ab li{margin:4px 0}
+.warnbox{font-size:13px;padding:8px 10px;border-radius:8px;border:1px solid color-mix(in srgb,var(--warn) 50%,transparent);background:color-mix(in srgb,var(--warn) 8%,transparent)}
+.rr{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.rr:last-of-type{border-bottom:0}
+.rh{margin-bottom:2px}
+.rx{font-size:12px;color:var(--ok);margin-top:2px;font-variant-numeric:tabular-nums}
+.sigkey{font-size:12px;color:var(--text2);margin:0 0 6px;padding:6px 8px;border-radius:8px;background:var(--grid)}
+.sigkey .note{font-size:12px}
 </style>
 </head>
 <body>
@@ -168,19 +204,26 @@ details.card.fold[open] > summary{margin-bottom:6px}
 
 <section id="s-judge">
   <h2>오늘의 판단</h2>
-  <p class="sub">판정은 <b>'언제 살까'가 아니라 '무엇을 들고 있을까'</b>를 정합니다. 적립은 판정과 상관없이 계속하는 것을 전제로 합니다(과거엔 기다리는 쪽이 거의 항상 졌음). 근거는 1987년 이후 긴 자료에서 이긴 규칙만 쓰고, 200일선 ±2% 띠와 월말 기준이라 1년에 1~3번만 바뀝니다. 초록 칸 <b>판정 근거</b>, 접힌 칸 <b>참고</b>(판정에 영향 없음). 투자 권유가 아니라 정해 둔 규칙과 과거 통계의 요약입니다.</p>
-  <div class="legend"><b>색 뜻</b>
-    <span><i style="background:var(--ok)"></i>초록: 들고 있기 좋은 구간 (1배 보유 · 2배 보유 · 대기자금은 2배로 운용 · TLT는 방어처로 적합)</span>
-    <span><i style="background:var(--na)"></i>회색: 보유하되 주의 (하락 국면이지만 팔 조건은 아님)</span>
-    <span><i style="background:var(--warn)"></i>노랑: 줄이거나 바꾸는 구간 (주식은 방어 구간 · 2배는 쉬기 · 대기자금은 현금 · TLT 대신 현금)</span></div>
+  <p class="sub">무엇을 들고 있을지 정해 둔 규칙으로 판정합니다. 적립은 늘 계속.</p>
+  <div class="keyrow"><span><i style="background:var(--ok)"></i>초록 들고 있기</span><span><i style="background:var(--na)"></i>회색 들고 있되 주의</span><span><i style="background:var(--warn)"></i>노랑 줄이거나 바꾸기</span></div>
   <ul class="sum" id="summary"></ul>
   <div class="jgrid" id="judge"></div>
-  <details class="ref" style="margin-top:10px"><summary>지표별로 판정에 어떤 영향이 있나 (전체 목록)</summary><div id="impact"></div></details>
+  <details class="more" style="margin-top:10px"><summary>판정 방법 · 색 뜻 자세히</summary>
+    <ul>
+      <li>판정은 마지막 종가로 정하고 <b>다음 거래일부터</b> 적용합니다. 200일선 ±2% 띠와 월말 기준이라 상품마다 1년에 2번 안팎만 바뀝니다.</li>
+      <li><b>초록</b>: 1배·2배 보유, 대기자금은 2배(SSO)로, TLT는 방어처로 적합.</li>
+      <li><b>회색</b>: 하락 국면이지만 팔 조건은 아님. 과거엔 이때도 계속 들고 있는 쪽이 나았습니다.</li>
+      <li><b>노랑</b>: 주식은 방어 구간, 2배는 쉬기, 대기자금은 현금, TLT 대신 현금.</li>
+      <li>근거는 1987년 이후 자료에서 이긴 규칙만 씁니다. 투자 권유가 아니라 정해 둔 규칙과 과거 통계입니다. 자세한 건 '규칙·근거' 탭.</li>
+    </ul>
+    <div id="impact"></div>
+  </details>
 </section>
 
 <section id="s-hist">
   <h2>판정 기록</h2>
-  <p class="sub">오늘의 판단과 같은 규칙을 과거 매일에 적용한 색입니다(그날까지의 자료만 사용, 기술적 분석 꼬리표는 제외). 아래 막대는 달마다 색이 차지한 비율이라, 판정이 자주 바뀌어도 그 달의 큰 흐름을 볼 수 있습니다.</p>
+  <p class="sub">같은 규칙을 과거 매일에 적용했다면 어떤 색이었나.</p>
+  <details class="more"><summary>자세히</summary><p>그날까지의 자료만 써서 매긴 색입니다. 아래 막대는 달마다 각 색이 차지한 비율이라, 판정이 자주 바뀐 때도 그 달의 큰 흐름이 보입니다. 맨 아래 표는 색별로 그 뒤 실제로 어땠는지와, 판정대로 했을 때의 실제 ETF 검증입니다.</p></details>
   <div class="ctrl" id="vh-t"></div>
   <div class="ctrl" id="vh-p"></div>
   <div id="vh-now"></div>
@@ -190,18 +233,19 @@ details.card.fold[open] > summary{margin-bottom:6px}
 </section>
 
 <section id="s-cards"><h2>나만의 보조지표</h2>
-  <p class="sub">위 <b>판정 계기판</b> 4개는 오늘의 판단을 실제로 바꾸는 입력입니다. 바뀌려면 얼마나 움직여야 하는지와 바뀌면 무엇이 달라지는지를 같이 보여 줍니다. 아래 <b>시장 분위기</b>는 참고(판정에 안 씀)입니다.</p>
-  <div class="legend"><b>색·모양 뜻</b>
+  <p class="sub">위 4개는 판정을 바꾸는 값, 아래는 참고용입니다.</p>
+  <details class="more"><summary>색·모양 뜻</summary><div class="legend" style="margin-top:4px">
     <span class="lnote">카드 값 옆 배지의 색과 모양(●▲◆○)은 같은 뜻입니다. 색을 구분하기 어려울 때 모양으로 봅니다.</span>
     <span><i style="background:var(--ok)"></i><em class="shape">●</em>초록: 보유·운용 쪽, 문제 없음</span>
     <span><i style="background:var(--warn)"></i><em class="shape">▲</em>노랑: 주의 (하락 국면, 조건 하나 켜짐 등)</span>
     <span><i style="background:var(--hot)"></i><em class="shape">◆</em>빨강: 방어 구간 켜짐 · 극단적 상태</span>
     <span><i style="background:var(--na)"></i><em class="shape">○</em>회색: 중립·자료 없음</span>
-    <span class="lc"><span class="chip n">곧 바뀔 수 있음</span>전환 기준까지 2% 안</span></div>
+    <span class="lc"><span class="chip n">곧 바뀔 수 있음</span>전환 기준까지 2% 안</span></div></details>
   <div id="cards"></div></section>
 
 <section id="s-fg">
-  <h2>공포탐욕지수</h2><p class="sub">0 극단적 공포 ~ 100 극단적 탐욕. CNN 값. 아래 범례의 '직접 계산'을 누르면 시장 데이터로 계산한 값을 겹쳐 봅니다.</p>
+  <h2>공포탐욕지수</h2><p class="sub">0 극단적 공포 ~ 100 극단적 탐욕 (CNN). 판정엔 안 씀.</p>
+  <details class="more"><summary>자세히</summary><p>차트 범례의 '직접 계산'을 누르면 시장 데이터로 직접 계산한 값을 겹쳐 봅니다(CNN 값과 조금 다름). 과거엔 극단적 공포 뒤 3개월이 평소보다 좋았지만, 이걸로 사는 시점을 바꾸면 꾸준히 사는 것을 못 이겼습니다.</p></details>
   <div id="fg"></div>
   <div class="ctrl" id="fg-period"></div>
   <div class="chart" id="fg-chart" style="height:240px"></div>
@@ -209,10 +253,11 @@ details.card.fold[open] > summary{margin-bottom:6px}
   <a class="fg-link" href="https://edition.cnn.com/markets/fear-and-greed" target="_blank" rel="noopener">CNN에서 보기 ↗</a>
 </section>
 
-<section id="s-ratio"><h2>비율 차트 (상대강도)</h2><p class="sub">두 상품 가격을 나눈 값. 오르면 앞쪽이 더 강하다는 뜻. 점선은 200일 평균. '과거엔'은 지금과 같은 흐름이었던 날 뒤 3개월 결과입니다.</p><div class="ctrl" id="ratio-period"></div><div id="ratios"></div><div id="overlays"></div></section>
+<section id="s-ratio"><h2>비율 차트 (상대강도)</h2><p class="sub">두 상품 가격의 비율. 오르면 앞쪽이 더 강함.</p><details class="more"><summary>자세히</summary><p>점선은 200일 평균. '과거엔'은 지금과 같은 흐름이었던 날 뒤 3개월 결과입니다. 판정엔 안 씁니다.</p></details><div class="ctrl" id="ratio-period"></div><div id="ratios"></div><div id="overlays"></div></section>
 
 <section id="s-overlay">
-  <h2>겹쳐보기</h2><p class="sub">기간 시작을 0%로 맞춘 누적 수익률. 배당·분배금은 받은 날 다시 투자. <b>세후</b>는 개인 일반계좌 기준: 미국 배당 15% 원천징수 뒤 재투자, 사고팔 때 수수료·환전 0.1%씩, 그날 다 팔면 원화로 계산한 매매차익(환차익 포함)의 22% 양도세. 연 250만 원 공제는 금액에 따라 달라 빼지 않았음(실제는 이보다 조금 나음). <b>세전</b>은 세금·수수료 없이. 범례를 누르면 켜고 끕니다.</p>
+  <h2>겹쳐보기</h2><p class="sub">기간 시작을 0%로 맞춘 누적 수익률 (배당 재투자). 범례를 누르면 켜고 끕니다.</p>
+  <details class="more"><summary>세후 계산 방법</summary><p>개인 일반계좌 기준: 미국 배당 15% 원천징수 뒤 재투자, 사고팔 때 수수료·환전 0.1%씩, 그날 다 팔면 원화 매매차익(환차익 포함)의 22% 양도세. 연 250만 원 공제는 금액마다 달라 빼지 않았습니다(실제는 이보다 조금 나음). 세전은 세금·수수료 없이.</p></details>
   <div class="ctrl" id="ov-period"></div>
   <div class="ctrl" id="ov-cur"></div>
   <div class="ctrl" id="ov-tax"></div>
@@ -220,7 +265,7 @@ details.card.fold[open] > summary{margin-bottom:6px}
 </section>
 
 <section id="s-corr">
-  <h2>상관관계</h2><p class="sub">두 계열을 골라 이동 상관계수의 변화를 봅니다. 가격은 수익률, 금리·스프레드는 변화량(bp)으로 계산합니다.</p>
+  <h2>상관관계</h2><p class="sub">두 계열이 같이 움직였는지(+) 반대로 움직였는지(−)의 변화.</p><details class="more"><summary>자세히</summary><p>가격은 수익률, 금리·스프레드는 변화량(bp)으로 계산한 이동 상관계수입니다.</p></details>
   <div class="ctrl"><select id="ca"></select><span>×</span><select id="cb"></select><select id="cw"></select></div>
   <div class="chart" id="corr"></div>
   <p class="sub" id="corr-note"></p>
@@ -241,13 +286,13 @@ details.card.fold[open] > summary{margin-bottom:6px}
 <div class="tab" id="tab-ta" hidden>
 <section>
   <h2>기술적 분석</h2>
-  <p class="sub">큰 그림(월봉)에서 시작해 주봉, 일봉으로 좁혀 봅니다. 규칙 설명은 '규칙·근거' 탭.</p>
+  <p class="sub">월봉 → 주봉 → 일봉 순서로 봅니다. 참고용(판정엔 안 씀).</p>
   <div class="ctrl" id="ta-t"></div>
   <div id="ta-sum"></div>
   <div class="tfgrid" id="ta-tf"></div>
 </section>
 <section id="s-chart">
-  <h2>차트</h2><p class="sub">두 손가락으로 확대·축소, 옆으로 끌어 이동. 길게 누르면 그날 값. 실제 거래 가격(배당 미조정), 달러. 아래 칸은 같은 날짜로 맞춰진 보조지표입니다.</p>
+  <h2>차트</h2><p class="sub">두 손가락으로 확대, 끌어서 이동, 길게 누르면 그날 값.</p><details class="more"><summary>자세히</summary><p>실제 거래 가격(배당 미조정), 달러. 아래 칸은 같은 날짜로 맞춘 보조지표입니다. 선·표시의 뜻은 차트 아래 설명에 있습니다.</p></details>
   <div class="ctrl" id="lw-tf"></div>
   <div class="ctrl" id="lw-opt"></div>
   <div class="ctrl" id="lw-pane"></div>
@@ -256,11 +301,11 @@ details.card.fold[open] > summary{margin-bottom:6px}
   <div id="lw-help"></div>
 </section>
 <section>
-  <h2>오늘 켜진 신호</h2><p class="sub">이 상품에 지금 켜져 있는 조건과, 과거에 같은 조건이 켜진 뒤의 결과입니다. 괄호 안은 아무 날이나 샀을 때(평소)입니다.</p>
+  <h2>오늘 켜진 신호</h2><p class="sub">지금 켜진 조건과, 과거 같은 조건 뒤의 결과. 괄호 안은 평소(아무 날이나 샀을 때).</p>
   <div id="ta-sig"></div>
 </section>
 <section>
-  <h2>과거 비슷한 날</h2><p class="sub">추세(200일선)·RSI·심리(공포탐욕/VIX)·하락폭이 오늘과 같았던 날들의 이후 결과입니다.</p>
+  <h2>과거 비슷한 날</h2><p class="sub">추세·RSI·심리·하락폭이 오늘과 같았던 날들의 이후 결과.</p>
   <div id="ta-an"></div>
 </section>
 </div>
@@ -360,12 +405,12 @@ function tiltChips(gid, only){
   return on.length ? on.map(([t, v]) => `<span class="chip ${v > 0 ? 'p' : 'n'}">${PNAME[t]} ${v > 0 ? '▲' : '▼'}</span>`).join('') : '<span class="chip">기울기 없음</span>';
 }
 const HELP2 = {
-  regime_gauge: '가격이 200일 이동평균보다 2% 넘게 위로 가면 상승 국면, 2% 넘게 아래로 가면 하락 국면으로 바뀝니다(사이에선 앞 상태 유지, 1년에 2번 안팎 바뀜). 상승 국면이면 2배 보유·대기자금 2배 운용, 하락 국면이면 2배는 쉬고 대기자금은 현금. 1배는 어느 쪽이든 보유합니다(방어 구간만 예외). 종가로 바뀌면 다음 거래일부터 판정에 적용합니다. 근거: S&P500(1989~)에서 2배를 이렇게 쓰면 연 15.9%(1배 11.3%). 최대 낙폭은 −63%로 1배(−55%)보다 크지만, 2배를 늘 들고 있을 때(−88%)보다는 훨씬 작음.',
-  defense_gauge: '방어 구간은 두 조건이 <b>같은 상품에 함께</b> 켜질 때만입니다. ① 월말 종가가 10개월 평균 아래 ② 실업률 상승 신호(실업률 3개월 평균이 지난 1년 최저보다 0.5%p 넘게 오름 = 경기 침체 신호. 1970년 이후 침체 때마다 켜졌고, 2003년·2024년처럼 침체 없이 켜진 적도 있음). 방어 구간은 <b>월말 종가로만</b> 바뀝니다: 실업률은 그달 말까지 발표된 값을 쓰고, 달 중간의 새 발표는 그달 말부터 반영합니다(검증과 같은 방식). 크게 잃는 하락장은 대부분 경기 침체와 함께 왔습니다. 근거: S&P500(1989~) 최대 낙폭 −55%→−34%, 연 11.3%→12.5%. 이득은 사실상 2000~2002·2008년 긴 하락장에서 나왔고, 1990~91년처럼 짧은 침체에선 오히려 손해였습니다.',
-  hedge_gauge: '최근 60일 동안 SPY와 TLT가 반대로 움직이면(−) 주식이 빠질 때 TLT가 막아 줍니다. 같이 움직이면(+, 2022년처럼) TLT도 같이 빠지므로 방어는 현금이 낫습니다. TLT 색은 −0.3·0 기준이고, 방어 구간에 피할 곳은 0 기준(0 미만이면 TLT)이라 −0.3~0 사이에선 TLT가 회색이어도 피할 곳은 TLT입니다(효과는 애매).',
-  mood_card: '시장이 얼마나 겁먹었는지입니다. 판정에는 쓰지 않습니다(이걸로 사는 시점을 바꾸면 단순 적립을 못 이겼음). 극단적 공포일 때 겁먹고 팔지 않도록 보는 용도입니다. 과거 극단적 공포 뒤 3개월 성과는 평소보다 좋았습니다. 1년 뒤는 VIX 30 초과일 때 특히 좋았고, 공포탐욕 25 미만만으로는 (자료가 있는 2011년 이후) 평소와 비슷했습니다.',
-  econ_card: '경기·금리 흐름을 한 번에 봅니다. 모두 판정에는 쓰지 않습니다. 물가·금리 점수는 이후 3개월 수익을 어느 정도 예측했지만 방어 조건으로는 실업률 신호가 더 나았고, 장단기 금리차는 근거가 없었고, 신용 스프레드는 크게 벌어진 뒤 오히려 반등이 많았습니다.',
-  my_rules_card: '직접 정한 하락 단계 규칙(고점 −10/−20/−30/−40%에서 대기자금 투입)과, 2배 상품이 1년 동안 기초지수×2만큼 벌었는지입니다. 새 판정에서는 쓰지 않습니다(바로 투자보다 수익이 낮았음).',
+  regime_gauge: '200일선보다 2% 넘게 올라서면 상승 국면, 2% 넘게 내려가면 하락 국면. 그 사이에선 이전 상태 유지(1년에 2번 안팎 바뀜).<br>상승 국면: 2배 보유, 대기자금은 SSO. 하락 국면: 2배 쉬고 대기자금은 현금. 1배는 어느 쪽이든 보유.<br>과거(S&P500 1989~) 2배를 이렇게 쓰면 연 15.9%(1배 11.3%). 최대 낙폭은 −63%로 1배(−55%)보다 크지만, 2배를 계속 들고 있었을 때(−88%)보다는 훨씬 작음.',
+  defense_gauge: '두 조건이 같은 상품에 함께 켜지면 방어 구간입니다.<br>① 월말 종가가 10개월 평균 아래<br>② 실업률 신호: 실업률 3개월 평균이 지난 1년 최저보다 0.5%p 넘게 오름(경기 침체 신호. 1970년 이후 침체 때마다 켜졌고, 2003·2024년엔 침체 없이 켜짐)<br>월말 종가로만 바뀌고, 달 중간에 나온 실업률은 그달 말부터 반영합니다.<br>과거(S&P500 1989~) 최대 낙폭 −55% → −34%, 연 11.3% → 12.5%. 이득은 거의 2000~2002·2008년에서 나왔음.',
+  hedge_gauge: '최근 60일 SPY와 TLT가 반대로(−) 움직이면 주식이 빠질 때 TLT가 막아 줍니다. 같이(+) 움직이면(2022년처럼) TLT도 같이 빠지니 현금이 낫습니다.<br>TLT 색: −0.3 아래 초록, 0 위 노랑, 사이 회색.<br>방어 구간에 피할 곳: 0 아래면 TLT, 아니면 현금. 그래서 −0.3~0에선 TLT가 회색이어도 피할 곳은 TLT입니다(효과는 애매).',
+  mood_card: '시장이 얼마나 겁먹었는지입니다. 판정엔 안 씁니다(이걸로 사는 시점을 바꾸면 꾸준히 사는 것을 못 이겼음). 겁먹고 팔지 않도록 보는 용도.<br>과거 극단적 공포 뒤 3개월은 평소보다 좋았고, 1년 뒤는 VIX 30 초과일 때만 뚜렷했습니다.',
+  econ_card: '경기·금리 흐름입니다. 모두 판정엔 안 씁니다.<br>물가·금리 점수: 이후 3개월 수익을 조금 예측했지만 방어 조건으론 실업률 신호가 더 나았음.<br>장단기 금리차: 효과 없음. 신용 스프레드: 크게 벌어진 뒤엔 오히려 반등이 많았음.',
+  my_rules_card: '직접 정한 하락 단계 규칙(고점 −10/−20/−30/−40%에서 대기자금 투입)과, 2배 상품이 1년 동안 기초지수×2만큼 벌었는지. 새 판정엔 안 씁니다(바로 투자보다 수익이 낮았음).',
 };
 function cardHTML(c){
   const h = HELP[c.type], h2 = HELP2[c.type];
@@ -374,7 +419,7 @@ function cardHTML(c){
   const badge = `<span class="badge"><i style="background:${toneColor(c.tone)}"></i>${toneIcon[c.tone] || ''}${c.status ? ' ' + esc(c.status) : ''}</span>`;
   const rows = (c.rows || []).length ? `<table class="crow">${c.rows.map(r => `<tr><td>${esc(r[0])}</td><td class="r"><b>${esc(r[1])}</b></td></tr>${r[2] ? `<tr class="sub2"><td colspan="2">${esc(r[2])}</td></tr>` : ''}`).join('')}</table>` : '';
   const aff = (c.affects || []).length ? `<div class="m">바뀌면 달라지는 것: ${c.affects.map(a => `<span class="chip">${esc(a)}</span>`).join('')}</div>` : '';
-  const explain = h2 ? `<details class="m"><summary>무엇을 보나</summary>${h2}</details>`
+  const explain = h2 ? `<details class="more"><summary>설명</summary><p>${h2}</p></details>`
     : h ? `<div class="m"><b>무엇을 보나</b> ${h.what}</div><div class="m"><b>지금 뜻</b> ${h.read(c)}</div>${h.group ? `<div class="m">${tiltChips(h.group, h.only)}</div>` : ''}` : '';
   const body = `<div class="t">${esc(c.title)} ${tierChip}${near}</div>
     <div><span class="v">${esc(c.value)}</span>${badge}</div>
@@ -809,7 +854,7 @@ const LWHELP = {
   vol: ['변동성', '최근 20일 하루 등락폭을 1년으로 환산(%). 20 아래면 잔잔, 35 위면 요동. 2배 상품은 요동칠수록 오르내림만으로 손실이 쌓임.', false],
   d200: ['200일선 대비', '가격이 200일선보다 몇 % 위·아래인지. +2 위로 가면 상승 국면, −2 아래로 가면 하락 국면(판정선을 숫자로 본 것). 2배 차트에선 기초지수 기준.', true],
   dd: ['고점 대비', '최고가에서 몇 % 내려왔나. −10/−20/−30 선은 내 하락 단계 규칙의 기준(새 판정엔 안 씀).', false],
-  fg: ['공포탐욕', 'CNN 공포탐욕지수(0~100). 25 미만 극단적 공포, 75 초과 극단적 탐욕. 공포 뒤 1년 성과가 좋았던 편이지만 이걸로 사는 시점을 바꾸면 손해라 판정엔 안 씀.', false],
+  fg: ['공포탐욕', 'CNN 공포탐욕지수(0~100). 25 미만 극단적 공포, 75 초과 극단적 탐욕. 공포 뒤 3개월 성과가 좋았던 편이지만 이걸로 사는 시점을 바꾸면 손해라 판정엔 안 씀.', false],
   vix: ['VIX', 'S&P500 옵션으로 본 앞으로 한 달 예상 변동성. 30 넘으면 공포 국면. 공포탐욕과 비슷한 심리 지표.', false],
   term: ['장단기 금리차', '10년 − 3개월 국채 금리. 0 아래(역전)는 경기 침체 예고로 알려졌지만 시점이 들쭉날쭉해 판정엔 안 씀.', false],
   credit: ['신용 스프레드', 'BAA 회사채 금리 − 10년 국채 금리. 커질수록 기업이 돈 빌리기 어려움. 크게 벌어진 뒤엔 오히려 반등이 많았음.', false],
@@ -881,9 +926,10 @@ function drawJudge(){
     const refChips = Object.entries(r.tilt).filter(([g, v]) => v && REFG.includes(g)).map(([g, v]) => `<span class="chip ${v > 0 ? 'p' : 'n'}">${GSHORT[g] || g} ${v > 0 ? '▲' : '▼'}</span>`).join('');
     const refs = [...r.notes.map(esc), ...(r.analog ? [analogTxt(r.analog)] : [])];
     return `
-    <div class="jc"><h3>${esc(r.name)} <span class="vb ${r.tone}">${esc(r.verdict)}</span>${r.score != null ? `<span class="chip">근거 점수 ${r.score > 0 ? '+' : ''}${r.score}</span>` : ''}${r.tags.map(t => `<span class="chip">${esc(t)}</span>`).join('')}</h3>
-      <div class="basis"><div class="lab">판정 근거</div><ul>${r.why.filter(Boolean).map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>
-      ${refs.length || refChips ? `<details class="ref"><summary>참고 (판정에 영향 없음)</summary><ul>${refs.map(w => `<li>${w}</li>`).join('')}</ul>${refChips ? `<div style="margin-top:4px">${refChips}</div>` : ''}</details>` : ''}
+    <div class="jc"><h3>${esc(r.name)} <span class="vb ${r.tone}">${esc(r.verdict)}</span>${r.tags.map(t => `<span class="chip">${esc(t)}</span>`).join('')}</h3>
+      <div class="brief">${esc(r.brief || r.why[0] || '')}</div>
+      <details class="more"><summary>근거</summary><ul>${r.why.filter(Boolean).map(w => `<li>${esc(w)}</li>`).join('')}</ul>
+        ${refs.length || refChips ? `<div class="lab2">참고 (판정에 영향 없음)</div><ul>${refs.map(w => `<li>${w}</li>`).join('')}</ul>${refChips ? `<div>${refChips}</div>` : ''}` : ''}</details>
     </div>`; }).join('');
 }
 
@@ -895,7 +941,8 @@ function drawTA(){
   if (!a){ sum.innerHTML = '<p class="note">분석 자료가 없습니다.</p>'; document.getElementById('ta-tf').innerHTML = ''; }
   else {
     sum.innerHTML = `<div class="stat"><span class="big">${a.total > 0 ? '+' : ''}${a.total}</span> 점 · <b>${esc(a.label)}</b>
-      <span class="note">(월봉×2 + 주봉×1.5 + 일봉×1. +6 이상 강한 상승 우위 ~ −6 이하 강한 하락 우위. 과거 검증에서 이 점수로 이후 수익을 예측하지 못해 판정에 쓰지 않음)</span>
+      <span class="chip">참고용</span>
+      <details class="more"><summary>점수 뜻</summary><p>월봉×2 + 주봉×1.5 + 일봉×1. +6 이상 강한 상승 우위 ~ −6 이하 강한 하락 우위. 과거 검증에서 이 점수로 이후 수익을 예측하지 못해 판정에 쓰지 않습니다.</p></details>
       <ul style="margin:6px 0 0;padding-left:18px">${a.setup.map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>`;
     drawTFcards();
   }
@@ -1046,9 +1093,10 @@ const DOC = {t: 'SPY'};
 function sigTable(t){
   const rows = (D.judge && D.judge.signals[t]) || [];
   const cell = (s, h) => s[h] ? `<td class="r">${sgn(s[h].mean)}%<br><span class="note">${sgn(s[h].bmean)}%</span></td><td class="r ${s[h].win - s[h].bwin >= 5 ? 'up' : s[h].win - s[h].bwin <= -5 ? 'dn' : ''}">${s[h].win}%<br><span class="note">${s[h].bwin}%</span></td>` : '<td>-</td><td>-</td>';
-  return `<div class="tbl sig"><table><tr><th>신호</th><th class="r">사례</th><th class="r">3개월 평균</th><th class="r">3개월 상승</th><th class="r">1년 평균</th><th class="r">1년 상승</th><th class="r">3개월 최악</th></tr>
+  return `<p class="sigkey"><b>읽는 법</b> 칸마다 위 숫자는 <b>신호가 켜진 뒤</b>, 아래 <span class="note">흐린 숫자</span>는 <b>평소</b>(아무 날이나 샀을 때). 위가 아래보다 좋으면 그 신호가 도움이 됐다는 뜻입니다. 초록·빨강은 오른 비율이 평소보다 5%p 넘게 높거나 낮은 것.</p>
+  <div class="tbl sig"><table><tr><th>신호</th><th class="r">사례</th><th class="r">3개월 평균</th><th class="r">3개월 상승</th><th class="r">1년 평균</th><th class="r">1년 상승</th><th class="r">3개월 최악</th></tr>
     ${rows.map(s => `<tr><td>${s.on ? '● ' : ''}${esc(s.name)}</td><td class="r">${s.eps}</td>${cell(s, '63')}${cell(s, '252')}<td class="r">${s.worst ? s.worst.med + '% / ' + s.worst.p10 + '%' : '-'}</td></tr>`).join('')}</table></div>
-    <p class="note">각 칸 아래 작은 숫자는 '평소'(신호와 상관없이 모든 날). '상승'은 그 기간 뒤 오른 비율, '3개월 최악'은 3개월 안 가장 깊은 낙폭의 보통(중앙값) / 나쁠 때(하위 10%). 표가 넓으면 옆으로 넘기면 되고, 신호 이름은 왼쪽에 고정됩니다.<br>● 오늘 켜진 신호. 초록은 오른 비율이 평소보다 5%p 넘게 높았던 것, 빨강은 5%p 넘게 낮았던 것. 사례는 붙어 있는 날을 하나로 센 독립 사례 수(적을수록 우연일 수 있음). 2배 상품은 기초지수 신호로 2배 상품 수익을 쟀습니다. 공포탐욕이 들어간 신호의 '평소'는 공포탐욕 자료가 있는 2011년 이후 기준입니다.</p>`;
+    <p class="note">● 오늘 켜진 신호. '상승'은 그 기간 뒤 오른 비율. '3개월 최악'은 3개월 안 가장 깊은 낙폭의 보통 / 나쁠 때(하위 10%). 표는 옆으로 넘기면 되고 신호 이름은 고정됩니다. 사례는 붙어 있는 날을 하나로 센 독립 사례 수(적을수록 우연일 수 있음). 2배 상품은 기초지수 신호로 2배 상품 수익을 쟀습니다. 공포탐욕이 들어간 신호의 '평소'는 공포탐욕 자료가 있는 2011년 이후 기준입니다.</p>`;
 }
 function patTable(){
   const P = D.pstats || {};
@@ -1072,111 +1120,129 @@ function etfDefense(){
   const g = (x, id) => (x.rows.find(r => r.id === id) || {}).cagr;
   const parts = ['SPY', 'QQQ', 'SCHD'].filter(t => B[t]).map(t => `${t}(${B[t].from.slice(0, 4)}~) ${g(B[t], 'cash')}% vs ${g(B[t], 'hold')}%`);
   const cost = ['SCHD'].filter(t => B[t] && g(B[t], 'cash') < g(B[t], 'hold'));
-  return parts.length ? `실제 ETF로 다시 재면(방어 구간엔 현금, ${BT.rate || '0%'} 이자 vs 계속 보유): ${parts.join(', ')}.${cost.length ? ' SCHD는 상장 뒤 그런 긴 하락장이 없어 약간의 비용만 들었습니다.' : ''}` : '';
+  return parts.length ? `실제 ETF로 다시 재면(방어 구간엔 현금 vs 계속 보유): ${parts.join(', ')}.${cost.length ? ' SCHD는 상장 뒤 긴 하락장이 없어 약간 손해였음.' : ''}` : '';
 }
 function tltEv(){
   const e = D.judge && D.judge.tlt_ev;
-  return e ? `주식(SPY)이 3개월에 5% 넘게 빠졌을 때 TLT가 오른 비율: 상관 −0.3 미만이었으면 ${e.lo.win}%(독립 사례 ${e.lo.eps}번), 그 외엔 ${e.rest.win}%(${e.rest.eps}번) (${e.from}~).` : '';
+  return e ? `주식이 3개월에 5% 넘게 빠졌을 때 TLT가 오른 비율: 상관이 −0.3 아래였으면 ${e.lo.win}%(${e.lo.eps}번), 그 외엔 ${e.rest.win}%(${e.rest.eps}번). ${e.from}년 이후.` : '';
 }
 function tltBt(){
   const B = (D.judge && D.judge.bt && D.judge.bt.defense) || {};
   const g = (x, id) => (x.rows.find(r => r.id === id) || {}).cagr;
   const parts = ['SPY', 'QQQ'].filter(t => B[t]).map(t => `${t} 연 ${g(B[t], 'smart')}%(현금만 ${g(B[t], 'cash')}%)`);
-  return parts.length ? `실제 ETF로 재면 방어 구간에 'TLT 또는 현금'은 ${parts.join(', ')}였습니다.` : '';
+  return parts.length ? `실제 ETF로 재면 이렇게 피했을 때 ${parts.join(', ')}.` : '';
 }
 function stat(t, id, h){ const s = ((D.judge && D.judge.signals[t]) || []).find(x => x.id === id); return s && s[h] ? `${t} ${HN[h]} 뒤 오른 비율 ${s[h].win}% (평소 ${s[h].bwin}%)` : `${t} 자료 없음`; }
+function tltShort(){
+  const e = D.judge && D.judge.tlt_ev;
+  return e ? `주식 급락 때 TLT가 오른 비율 ${e.lo.win}% · 그 외 ${e.rest.win}%` : '';
+}
+function acc(title, note, body){
+  return `<details class="acc"><summary><span><span class="at">${title}</span>${note ? `<span class="an">${note}</span>` : ''}</span></summary><div class="ab">${body}</div></details>`;
+}
+function docLink(f){ return `<a href="https://github.com/pors5/market-monitor/blob/main/docs/${f}" target="_blank" rel="noopener">${f}</a>`; }
 function drawDoc(){
   const box = document.getElementById('doc');
   box.className = 'doc';
   box.innerHTML = `
-<section><h2>지표별 판정 영향 한눈에</h2>
-<p>'판정 색을 바꿈'은 오늘의 판단의 초록·노랑·회색을 직접 바꾸는 것, '꼬리표·문장만'은 색은 그대로 두고 '낙폭 위험 큼' 같은 꼬리표나 근거 문장만 더하는 것입니다.</p>
-${impactTable()}
+<section><h2>한눈에</h2>
+<p class="sub">적립은 늘 계속하고, 무엇을 들고 있을지만 아래 규칙으로 정합니다.</p>
+<div class="rr"><div class="rh"><b>2배</b> <span class="note">SSO·QLD</span></div><div>기초지수가 200일선보다 2% 넘게 위면 보유, 2% 넘게 아래면 쉼</div><div class="rx">과거 연 15.9% · 1배 11.3%</div></div>
+<div class="rr"><div class="rh"><b>대기자금</b></div><div>같은 기준으로 상승 국면엔 SSO, 하락 국면엔 현금</div><div class="rx">과거 연 12.2% · 바로 투자 11.3%</div></div>
+<div class="rr"><div class="rh"><b>1배</b> <span class="note">SPY·QQQ·SCHD</span></div><div>늘 보유. 월말에 10개월선 아래이면서 실업률 신호까지 켜지면 방어 구간(현금·TLT로)</div><div class="rx">과거 최대 낙폭 −34% · 계속 보유 −55%</div></div>
+<div class="rr"><div class="rh"><b>TLT</b></div><div>주식과 반대로 움직일 때(60일 상관 −0.3 아래)만 방어처로 적합</div><div class="rx">${tltShort()}</div></div>
+<p class="note">과거 결과는 S&P500(1989~) 시뮬레이션, TLT는 주식이 3개월에 5% 넘게 빠졌을 때. 판정은 마지막 종가로 정해 다음 거래일부터 적용합니다. 투자 권유가 아니라 정해 둔 규칙과 과거 통계입니다.</p>
 </section>
 
-<section><h2>이 앱이 판단하는 방법 (2026-12 새 설계)</h2>
-<p><b>왜 바꿨나.</b> 예전 판정은 '지금 살까, 기다릴까'를 정했습니다. 그런데 과거 자료로 따라 해 보니, 판정대로 사는 시점이나 금액을 바꾼 어떤 방식도 단순 적립을 이기지 못했습니다(5년 구간 이긴 비율 31~38%). 미국 주식은 대부분의 기간에 올라서, 돈을 들고 기다리는 비용이 컸기 때문입니다.</p>
-<p><b>새 판정은 '무엇을 들고 있을까'를 정합니다.</b> 적립은 늘 계속하고, 들고 있는 것(1배·2배·채권·현금)의 구성만 판정에 따릅니다. 후보 규칙들을 S&P500(배당 포함, 1989~)·나스닥100(1987~) 자료로 겨뤄 이긴 것만 남겼습니다. 2배 상품은 매일 2배에서 차입비용과 보수를 뺀 값으로 시뮬레이션했고(실제 SSO·QLD와 연 0.3~0.4%p 차이), 신호는 다음 날부터 적용해 미래 정보를 쓰지 않았습니다.</p>
-<p><b>판정 시점.</b> 화면의 판정은 마지막 종가로 정한 것이고 <b>다음 거래일부터</b> 적용합니다(검증과 같은 방식). 월말 조건은 그달 마지막 거래일 종가로 정하고, 실업률은 그달 말까지 발표된 값을 씁니다. 그날 종가로 바뀐 판정에는 '종가로 바뀜' 표시가 붙습니다.</p>
-<h3>판정 규칙</h3>
+<section class="accs">
+${acc('규칙별 근거', '숫자와 이유', `
+<p>예전엔 '언제 살까'를 판정했지만, 판정대로 사는 시점을 바꾼 어떤 방식도 그냥 꾸준히 사는 것을 못 이겼습니다(5년 구간 승률 31~38%). 그래서 지금은 '무엇을 들고 있을까'만 정합니다.</p>
+<h3>2배 (SSO·QLD)</h3>
 <ul>
-<li><b>2배 (SSO·QLD) — 200일선 ±2% 띠</b>: 기초지수가 200일선보다 2% 넘게 위로 올라서면 '2배 보유 구간', 2% 넘게 내려가면 '2배 쉬는 구간'. 그 사이에선 앞 상태 유지(1년에 2번 안팎만 바뀜). 긴 자료 결과: S&P500 연 15.9% vs 1배 11.3%, 나스닥100 20.1% vs 15.0%, 10년 구간 89~94%에서 1배를 이김. <b>단 최대 낙폭은 1배보다 큼</b>(S&P500 −63% vs −55%, 나스닥100 −92% vs −83%) — 2배를 계속 들고 있을 때(S&P500 −88%, 나스닥100 −99%)보다는 작음.</li>
-<li><b>대기자금 — 같은 띠로 2배 또는 현금</b>: SPY 상승 국면엔 대기자금을 SSO로, 하락 국면엔 현금으로. 대기자금 20% 기준 S&P500 연 12.2% vs 바로 투자 11.3% vs 하락 단계 규칙 10.5% vs 현금 보관 9.9%, 샤프 0.56으로 가장 높고 최대 낙폭 −49%(바로 투자 −55%). <b>세후</b>(해외 ETF 양도세 22%·연 250만 원 공제·배당/이자세·수수료 0.1%, 마지막에 모두 팔아 정산)로도 SSO 쪽은 바로 투자보다 연 +0.6%p, 10년 구간 96~99%에서 이김. QLD 쪽은 세후 차이가 거의 없어(연 0.0~0.5%p, 10년 구간 58~69%) 근거가 약함. 표: <a href="https://github.com/pors5/market-monitor/blob/main/docs/tax.md" target="_blank" rel="noopener">docs/tax.md</a></li>
-<li><b>1배 주식 (SPY·QQQ·SCHD)</b>: 상승 국면 '보유', 하락 국면 '보유하되 주의', <b>월말 10개월선 아래 + 실업률 상승 신호</b>(삼의 법칙: 실업률 3개월 평균이 지난 1년 최저보다 0.5%p 넘게 오름)면 '방어 구간'. S&P500(1989~) 연 12.5% vs 계속 보유 11.3%, 최대 낙폭 −34% vs −55%, 10년 구간 79%에서 계속 보유를 이김. 나스닥100(1987~) 15.9% vs 15.0%, −71% vs −83%. 이득은 사실상 2000~2002·2008년 긴 하락장에서 나왔고, 1990~91년처럼 짧은 침체에선 오히려 손해였습니다. ${etfDefense()} 실업률 신호만으로는 이후 수익 차이가 뚜렷하지 않아, 10개월선 아래와 함께일 때만 씁니다. 2026-12 전까지는 조건이 '물가·금리 나쁨'이었음(S&P500 11.9%·−44%).</li>
-<li><b>TLT</b>: 60일 주식·채권 상관으로 방어처 적합 여부(−0.3 미만 초록, 0 초과 노랑, 사이 회색). ${tltEv()} 방어 구간에 피할 곳도 이걸로 정함(상관 0 미만이면 TLT, 아니면 현금). ${tltBt()}</li>
+<li>200일선보다 2% 넘게 올라서면 보유, 2% 넘게 내려가면 쉼. 그 사이에선 이전 상태 유지 → 1년에 2번 안팎만 바뀜.</li>
+<li>S&P500 연 15.9% (1배 11.3%), 나스닥100 20.1% (15.0%). 10년씩 잘라 보면 89~94% 구간에서 1배보다 나았음.</li>
+<li>대신 최대 낙폭은 1배보다 큼: S&P500 −63% (1배 −55%), 나스닥100 −92% (−83%). 2배를 계속 들고 있었다면 −88%, −99%.</li>
 </ul>
-<h3>떨어진 후보 (참고로만)</h3>
+<h3>대기자금</h3>
 <ul>
-<li><b>하락 단계 규칙</b>(대기자금을 −10/−20/−30/−40%에서 2배에 투입): 바로 투자보다 수익이 낮았고 낙폭은 같았음. 하락 추세에서 2배를 사면 더 빠지는 경우가 많았습니다.</li>
-<li><b>2배를 늘 보유</b>: 수익은 1배보다 높았지만 최대 낙폭 −88%(나스닥100 −99%).</li>
-<li><b>10개월선만으로 현금 전환</b>: 낙폭은 크게 줄지만 수익이 낮아짐(특히 2007년 이후, 나스닥100). <b>변동성 맞춤</b>: 낙폭·샤프는 좋지만 수익이 낮아짐.</li>
-<li><b>장단기 금리차·회사채 신용 스프레드</b>(2026-12 검증): 금리차는 역전·역전 풀림 뒤 수익 차이가 뚜렷하지 않았고, 신용 스프레드는 벌어진 뒤 오히려 반등(S&P500 3개월 +3.0%p)이라 팔 신호로 쓰면 손해. 방어 규칙에 넣으면 S&P500 연 9.5%로 나빠짐. 2배 규칙에 걸러 넣어도 모두 나빠짐. 표: <a href="https://github.com/pors5/market-monitor/blob/main/docs/new_indicators.md" target="_blank" rel="noopener">docs/new_indicators.md</a></li>
-<li><b>공포탐욕·물가·금리로 사는 시점 조절</b>: 이후 수익 예측력은 있었지만 단순 적립을 이기지 못함.</li>
-<li><b>여러 지표를 합친 확률 모델</b>(로지스틱 회귀: 추세·12개월 모멘텀·변동성·VIX 급등·물가 수준과 방향·10년 금리 변화·장단기 금리차·실업률 상승·신용 스프레드 변화 10개, 매달 그 시점까지 결과가 나온 자료로만 다시 학습): 2000~2026년을 미래 정보 없이 맞힌 정도가 동전 던지기보다 조금 나은 수준(AUC 0.54~0.57)이었고, 확률 숫자는 '평소 확률'을 그냥 말한 것보다도 부정확했음(가장 높은 확률 구간이 실제로는 덜 맞음). 2배 판단은 지금 규칙보다 못했고(S&P500 연 9.4% vs 9.6%, 나스닥100 8.5% vs 10.0%), 주식 비중을 줄이는 데 쓰면 S&P500에선 낙폭이 줄었지만(−51%→−34%) 나스닥100에선 효과가 없었음. 꾸준히 같은 방향이었던 지표: 신용 스프레드 확대(−), 10년 금리 상승(−), 변동성(−), VIX 급등(+, 공포 뒤 반등). 표: <a href="https://github.com/pors5/market-monitor/blob/main/docs/model.md" target="_blank" rel="noopener">docs/model.md</a></li>
-<li><b>위에서 팔고 아래에서 사기</b>(200일선보다 10% 넘게 오르면 주식 일부를 현금·채권·SCHD로, 고점 −20%면 다시 주식이나 2배로): S&P500 연 9.8~10.1%로 80/20 고정(9.7%)과 비슷했고, 샤프는 오히려 낮고 최대 낙폭은 더 컸음. 나스닥100에선 고정 비중보다 못했음. 많이 오른 뒤에도 더 오르는 경우가 많았고(과열 뒤 12개월 S&P500 +15.0%, 그 외 +11.3%), 많이 빠진 뒤엔 더 빠지는 경우가 있었기 때문. 2배를 아래에서 넣는 쪽이 가장 나빴음(샤프 0.47~0.55). 일정한 비중으로 주식·채권을 매달 다시 맞추는 것(80/20 채권)만 조금 나았음. 표: <a href="https://github.com/pors5/market-monitor/blob/main/docs/meanrev.md" target="_blank" rel="noopener">docs/meanrev.md</a></li>
+<li>대기자금 20% 기준 S&P500 연 12.2%. 바로 투자 11.3%, 하락 단계 규칙 10.5%, 현금 보관 9.9%. 위험 대비 수익(샤프 0.56)도 가장 높고, 최대 낙폭 −49% (바로 투자 −55%).</li>
+<li>세금(해외 ETF 양도세 22% 등)을 빼고도 SSO 쪽은 바로 투자보다 연 +0.6%p. QLD 쪽은 세후 차이가 거의 없어 근거가 약함. (${docLink('tax.md')})</li>
 </ul>
-<p class="note">전체 표: <a href="https://github.com/pors5/market-monitor/blob/main/docs/redesign.md" target="_blank" rel="noopener">docs/redesign.md</a> (tools/redesign_study.py), 이전 검토: <a href="https://github.com/pors5/market-monitor/blob/main/docs/review.md" target="_blank" rel="noopener">docs/review.md</a>. 판정 기록 칸에는 실제 ETF 가격(2007~)으로 다시 잰 결과가 있습니다.</p>
-</section>
+<h3>1배 (SPY·QQQ·SCHD)</h3>
+<ul>
+<li>상승 국면 '보유', 하락 국면 '보유하되 주의'. 방어 구간은 두 조건이 같이 켜질 때만: ① 월말 종가가 10개월 평균 아래 ② 실업률 신호(실업률 3개월 평균이 지난 1년 최저보다 0.5%p 넘게 오름).</li>
+<li>S&P500 연 12.5% (계속 보유 11.3%), 최대 낙폭 −34% (−55%). 나스닥100 15.9% (15.0%), −71% (−83%).</li>
+<li>${etfDefense()}</li>
+<li>이득은 거의 2000~2002년과 2008년에서 나왔고, 1990~91년처럼 짧은 침체에선 오히려 손해. 실업률 신호만으로는 효과가 뚜렷하지 않아 10개월선과 함께만 씀.</li>
+<li>월말 조건은 그달 마지막 거래일 종가로, 실업률은 그달 말까지 발표된 값으로 판정.</li>
+</ul>
+<h3>TLT</h3>
+<ul>
+<li>60일 주식·채권 상관이 −0.3 아래면 초록, 0 위면 노랑, 사이는 회색.</li>
+<li>${tltEv()}</li>
+<li>방어 구간이 오면 상관이 0 아래일 때 TLT로, 아니면 현금으로. ${tltBt()}</li>
+</ul>
+<p class="note">2배는 매일 2배 수익에서 차입비용·보수를 뺀 값으로 계산(실제 SSO·QLD와 연 0.3~0.4%p 차이), 신호는 다음 날부터 적용. 전체 표: ${docLink('redesign.md')} · ${docLink('new_indicators.md')} · ${docLink('review.md')}. 판정 기록 칸에 실제 ETF 가격으로 다시 잰 결과가 있습니다.</p>`)}
 
-<section><h2>기술적 분석 규칙</h2>
-<p>큰 흐름이 작은 흐름을 이긴다는 생각으로 <b>월봉 → 주봉 → 일봉</b> 순서로 봅니다. 월봉으로 방향을, 주봉으로 국면(채널·쐐기·삼각형)과 지지·저항을, 일봉으로 타이밍(과매도·과매수, 다이버전스)을 봅니다.</p>
-<h3>1. 추세 (이동평균)</h3>
-<p>긴 이평은 월봉 10개월, 주봉 40주, 일봉 200일(셋 다 약 1년). 가격이 긴 이평 위이고 이평도 오르면 <b>상승</b>(+1), 아래이고 이평도 내리면 <b>하락</b>(−1), 엇갈리면 <b>전환·횡보</b>(0). 이평이 오르는지는 월봉 3개월, 주봉 4주, 일봉 20일 전과 비교합니다. 골든크로스(50일선이 200일선을 위로 뚫음)·데드크로스는 차트에 표시만 합니다: 과거 둘 다 이후 수익이 평균보다 좋아 방향 신호로는 약했습니다.</p>
-<h3>2. 구조 (고점·저점)</h3>
-<p>꼭짓점은 양옆 봉(월봉 2개, 주봉 3개, 일봉 5개)보다 높거나 낮은 봉입니다. 그 봉들이 지나야 확정되므로 최근 며칠은 아직 꼭짓점이 아닐 수 있습니다. 최근 두 고점과 두 저점이 모두 높아지면 +1, 모두 낮아지면 −1.</p>
-<h3>3. 힘 (MACD·RSI)</h3>
-<p>MACD 막대(12·26·9)가 0 위에서 커지면 +0.5, 0 아래에서 커지면(더 음수) −0.5. RSI(14)는 70 이상 과매수, 30 이하 과매도로 표시하고 점수엔 넣지 않습니다. RSI 신호의 과거 성적은 아래 신호 표에 있습니다.</p>
-<h3>4. 모양: 채널·쐐기·삼각형</h3>
-<p>최근 봉(월봉 48, 주봉 78, 일봉 120) 안의 고점 2~4개를 이은 <b>윗선</b>, 저점 2~4개를 이은 <b>아랫선</b>을 로그 가격으로 긋습니다. 두 선의 폭이 처음보다 35% 넘게 좁아지면 쐐기·삼각형, 50% 넘게 넓어지면 확산형, 비슷하면 채널입니다.</p>
-<ul>
-<li><span class="k">상승 채널</span>두 선이 나란히 오름</li>
-<li><span class="k">하락 채널</span>두 선이 나란히 내림</li>
-<li><span class="k">박스권</span>두 선이 평평</li>
-<li><span class="k">상승 쐐기</span>두 선이 오르며 좁아짐 (교과서: 하락 전환 경고)</li>
-<li><span class="k">하락 쐐기</span>두 선이 내리며 좁아짐 (교과서: 상승 전환 기대)</li>
-<li><span class="k">대칭 삼각형</span>윗선은 내리고 아랫선은 오름</li>
-<li><span class="k">상승 삼각형</span>윗선 평평, 아랫선 오름 (교과서: 상승 돌파 기대)</li>
-<li><span class="k">하락 삼각형</span>윗선 내림, 아랫선 평평 (교과서: 하락 이탈 경고)</li>
-<li><span class="k">확산형</span>폭이 넓어짐 (흔들림이 커짐)</li>
-</ul>
-<p>가격이 선 밖으로 폭의 10% 넘게 나가면 <b>돌파·이탈</b>로 봅니다. '평평'은 월봉 0.4%, 주봉 0.12%, 일봉 0.03%(봉당) 이하 기울기입니다. <b>점수에는 교과서 해석이 아니라 이 앱 감지 기준의 과거 성적</b>을 씁니다: 같은 모양 뒤 오른 비율이 평소보다 7%p 넘게 높으면 +0.5, 낮으면 −0.5(사례 12개 이상일 때만). 아래 표처럼 지수 ETF에선 교과서와 반대로 움직인 모양이 많았습니다(예: 상승 쐐기·상승 채널 아랫선 이탈 뒤 오히려 평균보다 많이 오름).</p>
-<h3>5. 회귀 채널</h3>
-<p>최근 봉 종가에 맞춘 직선과 ±2표준편차 선. 위쪽 끝(z > 1.5)은 단기 과열, 아래쪽 끝(z < −1.5)은 눌림으로 표시합니다. 점수에는 넣지 않습니다.</p>
-<h3>6. 지지·저항</h3>
-<p>최근 봉(월봉 120, 주봉 156, 일봉 250) 꼭짓점 가격 중 가까운 것끼리(ATR의 1.2배 또는 1.5% 안) 묶은 자리. 여러 번 닿을수록 강한 자리로 봅니다. 차트에는 가까운 4개를 가로선으로 그립니다.</p>
-<h3>7. 다이버전스</h3>
-<p>최근 두 저점에서 가격은 더 낮은데 RSI는 2 넘게 높으면 <b>상승 다이버전스</b>(+0.5, 파는 힘 약해짐), 두 고점에서 가격은 더 높은데 RSI는 낮으면 <b>하락 다이버전스</b>(−0.5). 두 번째 꼭짓점이 최근(월봉 6, 주봉 9, 일봉 15봉 안)일 때만.</p>
-<h3>8. 합치기</h3>
-<p>봉 종류별 점수 = 추세(±1) + 구조(±1) + MACD(±0.5) + 다이버전스(±0.5) + 모양의 과거 성적(±0.5). 종합 = 월봉×2 + 주봉×1.5 + 일봉×1. +6 이상 강한 상승 우위, +2.5 이상 상승 우위, −2.5 초과 +2.5 미만 혼조, −2.5 이하 하락 우위, −6 이하 강한 하락 우위.</p>
-<p><b>이 점수는 참고용입니다.</b> 지수(S&P500 1963~, 나스닥100 1986~)와 SPY·QQQ로 검증하면 '상승 우위'일 때 이후 수익이 더 좋지 않았고(오히려 '혼조'일 때가 가장 높았음), '하락 우위'일 때 이후 3개월 중 최악 낙폭이 더 깊었던 것만 일관됐습니다(모양 항목을 뺀 점수, <a href="https://github.com/pors5/market-monitor/blob/main/docs/review.md" target="_blank" rel="noopener">docs/review.md</a>). 그래서 판정에 쓰지 않습니다.</p>
-<p>해석 문장 규칙(교과서식 해석이며 이 앱 자료로 효과를 확인한 것은 아님): 월봉이 상승인데 주봉이 하락이거나 일봉 RSI가 35 이하면 '상승 추세 안의 조정', 월봉 상승 + 일봉 RSI 70 이상이면 '단기 과열', 월봉 하락 + 일봉 RSI 60 이상이면 '하락 추세 속 되돌림', 월봉 하락 + 일봉 RSI 30 이하면 '바닥 확인 전'.</p>
-<h3>패턴 과거 성적 (이 앱의 감지 기준)</h3>
-${patTable()}
-</section>
+${acc('지표별 판정 영향', '어떤 지표가 색을 바꾸나', `<p class="note">'판정 색을 바꿈'은 초록·회색·노랑을 직접 바꾸는 것, '꼬리표만'은 색은 두고 '낙폭 위험 큼' 같은 표시만 붙이는 것.</p>${impactTable()}`)}
 
-<section><h2>보조지표 읽는 법과 우리 자료의 결과</h2>
-<ul>
-<li><b>RSI (14)</b>: 최근 14봉 동안 오른 폭과 내린 폭의 비율. 흔히 30 이하면 '많이 팔렸다(과매도) → 반등 기대', 70 이상이면 '많이 샀다(과매수) → 조정 경계'. 우리 자료에선 30 이하가 SPY·SCHD에서 이후 수익이 좋았지만, QQQ가 하락 추세일 때는 자주 실패했습니다. 70 이상은 매도 신호로 쓸모가 없었습니다.</li>
-<li><b>이동평균 (50·200일)</b>: 일정 기간 평균 가격. 가격이 200일선 위면 상승장, 아래면 하락장으로 흔히 봅니다. 우리 자료에선 '수익을 더 주는 신호'보다 '큰 낙폭을 피하는 신호'에 가까웠습니다.</li>
-<li><b>볼린저 밴드 (20일, ±2표준편차)</b>: 평균에서 크게 벗어났는지. 아래로 벗어나면 과매도로 봅니다. 우리 자료에선 아래 이탈 뒤 1~3개월 수익이 평소보다 조금 좋았습니다.</li>
-<li><b>MACD (12·26·9)</b>: 짧은 평균과 긴 평균의 차이. 막대가 커지면 그 방향 힘이 세지는 중으로 봅니다.</li>
-<li><b>공포탐욕지수 (CNN)</b>: 7가지 시장 지표를 합친 0~100 심리 점수. 25 미만 극단적 공포, 75 초과 극단적 탐욕. 우리 자료(2011~)에선 극단적 공포 뒤 3개월 성과가 평소보다 좋았고 극단적 탐욕 뒤는 평소보다 낮았지만, 12개월 성과는 극단적 공포 뒤가 평소와 비슷했고 오히려 극단적 탐욕 뒤가 더 높았습니다.</li>
-<li><b>VIX</b>: S&P500 옵션으로 본 앞으로 한 달 변동성 예상. 30 넘으면 공포 국면. 40 넘었던 날 뒤 12개월 성과가 특히 좋았지만 사례가 적습니다.</li>
-</ul>
-<h3>신호별 과거 통계</h3>
-<div class="ctrl" id="doc-t"></div>
-<div id="doc-sig">${sigTable(DOC.t)}</div>
-</section>
+${acc('떨어진 규칙들', '검증했지만 쓰지 않는 것', `<ul>
+<li><b>하락 단계 규칙</b> (−10/−20/−30/−40%에서 대기자금을 2배에 투입): 바로 투자보다 수익이 낮았음. 하락 중에 2배를 사면 더 빠지는 경우가 많았음.</li>
+<li><b>2배 계속 보유</b>: 수익은 높지만 최대 낙폭 −88% (나스닥100 −99%).</li>
+<li><b>10개월선만으로 현금 전환</b>: 낙폭은 줄지만 수익이 낮아짐. <b>변동성 맞춤</b>도 마찬가지.</li>
+<li><b>장단기 금리차·신용 스프레드</b>: 금리차는 효과 없음. 신용 스프레드는 벌어진 뒤 오히려 반등(3개월 +3.0%p)이 많아 팔 신호로 쓰면 손해. 방어 규칙에 넣으면 연 9.5%로 나빠짐. (${docLink('new_indicators.md')})</li>
+<li><b>공포탐욕·물가·금리로 사는 시점 조절</b>: 조금 예측은 했지만 꾸준히 사는 것을 못 이김.</li>
+<li><b>여러 지표를 합친 확률 모델</b> (지표 10개, 매달 그때까지 자료로만 다시 학습): 맞힌 정도가 동전 던지기보다 조금 나은 수준(AUC 0.54~0.57). 2배 판단은 지금 규칙보다 못함(S&P500 9.4% vs 9.6%, 나스닥100 8.5% vs 10.0%). (${docLink('model.md')})</li>
+<li><b>많이 오르면 팔고 많이 빠지면 사기</b>: 연 9.8~10.1%로 80/20 고정 비중(9.7%)과 비슷하고 낙폭은 오히려 큼. 많이 오른 뒤에도 더 오르는 경우가 많았음(과열 뒤 12개월 +15.0%). (${docLink('meanrev.md')})</li>
+</ul>`)}
 
-<section><h2>한계</h2>
+${acc('기술적 분석 규칙', '점수 매기는 법 · 참고용', `
+<p class="warnbox"><b>참고용입니다.</b> 종합 점수는 과거 검증에서 이후 수익을 예측하지 못해 판정에 쓰지 않습니다. 오히려 '혼조'일 때 이후 수익이 가장 높았고, '하락 우위'일 때 낙폭이 더 깊었던 것만 일관됐습니다. (${docLink('review.md')})</p>
+<p>큰 흐름부터 봅니다. 월봉으로 방향, 주봉으로 모양과 지지·저항, 일봉으로 타이밍.</p>
 <ul>
-<li>판정 규칙의 기준(200일선 ±2%, 10개월선, 실업률 0.5%p, 상관 −0.3·0)과 신호 표의 기준(25, 30 등)은 이 자료를 보며 골랐고, 여러 후보를 <b>같은 자료로 겨뤄 이긴 것</b>을 남겼습니다(선택 편향). 그래서 같은 기간으로 잰 성적은 실제보다 좋게 보일 수 있습니다. 앞·뒤 두 시기로 나눠도 같은 방향인지 본 것과 실제 ETF로 다시 잰 것이 그나마의 확인입니다.</li>
-<li>독립 사례가 10~30번 정도인 신호가 많습니다. 몇 번의 큰 사건(2000~2002년, 2008년, 2020년, 2022년)이 숫자를 좌우합니다. 방어 구간의 이득도 사실상 2000~2002·2008년에서 나왔습니다.</li>
-<li>검증 기간(1987~2026년)은 대체로 미국 주식이 강했던 시기입니다. 일본처럼 긴 침체·횡보가 오면 추세 규칙은 잦은 전환으로 손해를 볼 수 있고, 적립 자체도 오래 손실일 수 있습니다.</li>
+<li><b>추세 ±1</b>: 긴 이평(월봉 10개월·주봉 40주·일봉 200일) 위이고 이평도 오르면 +1, 아래이고 내리면 −1, 엇갈리면 0.</li>
+<li><b>구조 ±1</b>: 최근 두 고점·두 저점이 모두 높아지면 +1, 모두 낮아지면 −1.</li>
+<li><b>힘 ±0.5</b>: MACD 막대(12·26·9)가 0 위에서 커지면 +0.5, 0 아래에서 커지면 −0.5. RSI는 표시만.</li>
+<li><b>다이버전스 ±0.5</b>: 저점에서 가격은 더 낮은데 RSI는 높으면 +0.5, 고점에서 반대면 −0.5.</li>
+<li><b>모양 ±0.5</b>: 고점끼리·저점끼리 이은 두 선으로 채널·쐐기·삼각형을 찾음. 점수는 교과서 해석이 아니라 이 앱에서 같은 모양 뒤 실제 성적으로 매김.</li>
+<li><b>합치기</b>: 월봉×2 + 주봉×1.5 + 일봉×1. +6 이상 강한 상승 우위, +2.5 이상 상승 우위, −2.5~+2.5 사이 혼조, −2.5 이하 하락 우위, −6 이하 강한 하락 우위.</li>
+</ul>
+<details class="more"><summary>세부 기준 보기</summary>
+<ul>
+<li>이평이 오르는지는 월봉 3개월·주봉 4주·일봉 20일 전과 비교. 골든·데드크로스는 표시만(둘 다 이후 수익이 평균보다 좋아 방향 신호로 약했음).</li>
+<li>꼭짓점은 양옆 봉(월봉 2·주봉 3·일봉 5개)보다 높거나 낮은 봉. 그 봉들이 지나야 확정되므로 최근 며칠은 아직 꼭짓점이 아닐 수 있음.</li>
+<li>모양은 최근 봉(월봉 48·주봉 78·일봉 120) 안에서 로그 가격으로 그음. 폭이 35% 넘게 좁아지면 쐐기·삼각형, 50% 넘게 넓어지면 확산형, 비슷하면 채널. 선 밖으로 폭의 10% 넘게 나가면 돌파·이탈.</li>
+<li>모양 점수: 같은 모양 뒤 오른 비율이 평소보다 7%p 넘게 높으면 +0.5, 낮으면 −0.5 (사례 12개 이상일 때만).</li>
+<li>다이버전스는 두 번째 꼭짓점이 최근(월봉 6·주봉 9·일봉 15봉 안)일 때만.</li>
+<li>회귀 채널: 종가에 맞춘 직선 ±2표준편차. 위쪽 끝은 단기 과열, 아래쪽 끝은 눌림으로 표시만.</li>
+<li>지지·저항: 최근 꼭짓점 가격 중 가까운 것끼리 묶은 자리. 여러 번 닿을수록 강한 자리.</li>
+<li>해석 문장(교과서식, 효과 검증 안 함): 월봉 상승 + 주봉 하락 또는 일봉 RSI 35 이하면 '상승 추세 안의 조정', 월봉 상승 + RSI 70 이상 '단기 과열', 월봉 하락 + RSI 60 이상 '하락 추세 속 되돌림', 월봉 하락 + RSI 30 이하 '바닥 확인 전'.</li>
+</ul></details>
+<h3>모양별 과거 성적</h3>
+<p class="note">지수 ETF에선 교과서와 반대로 간 모양이 많았습니다(예: 상승 쐐기 아랫선 이탈 뒤 오히려 많이 오름). 초록은 오른 비율이 평소보다 7%p 넘게 높은 것, 빨강은 낮은 것.</p>
+${patTable()}`)}
+
+${acc('보조지표 읽는 법', 'RSI·이동평균·공포탐욕 등', `<ul>
+<li><b>RSI (14)</b>: 최근 14봉 동안 오른 폭과 내린 폭의 비율. 흔히 30 이하 과매도, 70 이상 과매수로 봄. 우리 자료에선 30 이하가 SPY·SCHD에선 괜찮았지만 하락 추세의 QQQ에선 자주 실패. 70 이상은 매도 신호로 쓸모없었음.</li>
+<li><b>이동평균 (50·200일)</b>: 일정 기간 평균 가격. 200일선 아래면 하락장으로 흔히 봄. 우리 자료에선 수익을 더 주기보다 큰 낙폭을 피하는 쪽에 가까웠음.</li>
+<li><b>볼린저 밴드 (20일 ±2표준편차)</b>: 평균에서 크게 벗어났는지. 아래로 벗어난 뒤 1~3개월 수익이 평소보다 조금 좋았음.</li>
+<li><b>MACD (12·26·9)</b>: 짧은 평균과 긴 평균의 차이. 막대가 커지면 그 방향 힘이 세지는 중.</li>
+<li><b>공포탐욕지수 (CNN)</b>: 0~100 심리 점수. 25 미만 극단적 공포, 75 초과 극단적 탐욕. 2011년 이후 자료에서 극단적 공포 뒤 3개월은 평소보다 좋았지만, 12개월은 평소와 비슷했고 오히려 극단적 탐욕 뒤가 더 높았음.</li>
+<li><b>VIX</b>: 앞으로 한 달 예상 변동성. 30 넘으면 공포. 40 넘었던 날 뒤 12개월이 특히 좋았지만 사례가 적음.</li>
+</ul>`)}
+
+${acc('신호별 과거 통계', '신호가 켜진 뒤 실제로 어땠나', `<div class="ctrl" id="doc-t"></div><div id="doc-sig">${sigTable(DOC.t)}</div>`)}
+
+${acc('한계', '이 숫자를 믿기 전에', `<ul>
+<li>기준값(200일선 ±2%, 10개월선, 실업률 0.5%p 등)은 이 자료를 보며 골랐고, 여러 후보 중 같은 자료로 이긴 것을 남겼습니다. 그래서 실제보다 좋아 보일 수 있습니다. 앞·뒤 두 시기로 나눠 본 것과 실제 ETF로 다시 잰 것이 그나마의 확인입니다.</li>
+<li>독립 사례가 10~30번뿐인 신호가 많고, 몇 번의 큰 하락(2000~2002, 2008, 2020, 2022)이 숫자를 좌우합니다.</li>
+<li>검증 기간(1987~2026)은 대체로 미국 주식이 강했던 때입니다. 일본처럼 긴 침체·횡보가 오면 추세 규칙은 잦은 전환으로 손해를 볼 수 있습니다.</li>
 <li>2배 상품은 하루 수익의 2배를 따라가므로 오래 들고 있을수록 기초지수×2와 달라집니다.</li>
-</ul></section>`;
+</ul>`)}
+</section>`;
   buttons(document.getElementById('doc-t'), Object.keys((D.judge && D.judge.signals) || {}).map(t => [t, t]), 't', DOC, () => { document.getElementById('doc-sig').innerHTML = sigTable(DOC.t); });
 }
+
 
 // ---------- 초기화
 const ca = document.getElementById('ca'), cb = document.getElementById('cb'), cw = document.getElementById('cw');

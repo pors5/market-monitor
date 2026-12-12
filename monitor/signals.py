@@ -632,6 +632,22 @@ def _flip_note(f: pd.DataFrame, col: str) -> str:
     return f" ({f.index[-1]:%m/%d} 종가로 바뀜, 다음 거래일부터)"
 
 
+def _flip_short(f: pd.DataFrame, *cols: str) -> str:
+    """카드 한 줄 요약용: 마지막 종가로 바뀐 게 있으면 ' · 11/30 종가로 바뀜'."""
+    return f" · {f.index[-1]:%m/%d} 종가로 바뀜" if any(bool(f[c + "_next"].iloc[-1]) != bool(f[c].iloc[-1]) for c in cols) else ""
+
+
+def _brief(t: str, code: str, f: pd.DataFrame, dist: float, sbc: float) -> str:
+    """판정 카드 맨 위 한 줄 (자세한 근거는 접어 둠)."""
+    if t == "TLT":
+        return f"주식·채권 상관 {sbc:+.2f} (−0.3 아래면 초록, 0 위면 노랑)"
+    reg = f"200일선 {dist * 100:+.1f}% · {'상승' if f.up_next.iloc[-1] else '하락'} 국면"
+    if t in ("SSO", "QLD"):
+        return f"{BASE.get(t, t)} {reg}" + _flip_short(f, "up")
+    tail = " · 방어 조건 둘 다 켜짐" if code == "y" else (" · 방어 조건은 아님" if code == "n" else "")
+    return reg + tail + _flip_short(f, "up", "m10")
+
+
 def _sahm_pending(m: pd.DataFrame) -> str:
     """가장 최근 발표가 판정에 쓰는 값과 켜짐·꺼짐이 다르면 한 줄 (방어 구간은 월말에만 바뀌므로 그달 말부터 반영)."""
     lat = m.attrs.get("sahm_latest")
@@ -716,6 +732,7 @@ def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_toda
             if code == "y":   # 방어 구간만: 회색(하락 국면)은 실제 ETF에서 이후 3개월 최악 낙폭이 초록과 비슷했음 (판정 기록 표)
                 tags.append("낙폭 위험 큼")
         rows.append({"id": t, "name": NAMES[t], "verdict": verdict, "tone": tone, "tags": tags, "why": why, "notes": notes,
+                     "brief": _brief(t, code, f, dist, sbc),
                      "score": None, "tilt": {g["id"]: int(g["hist"][t].iloc[-1]) for g in groups if t in g["hist"]},
                      "total": None, "analog": an.get(t), "bt": []})
     if "SPY" in frames:
@@ -725,6 +742,7 @@ def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_toda
         why = [("SPY 상승 국면 → 대기자금을 2배(SSO)로 운용" if code == "g" else "SPY 하락 국면 → 대기자금은 현금으로 보관 (기준금리 이자)") + _flip_note(f, "up"), EV["sleeve"]]
         notes = ["내 하락 단계 규칙: " + G["tier"]["why"]["CASH"], "QQQ 쪽으로 운용하고 싶으면 QLD 판정(QQQ 국면)을 보면 됨"]
         rows.append({"id": "CASH", "name": NAMES["CASH"], "verdict": verdict, "tone": tone, "tags": [], "why": why, "notes": notes,
+                     "brief": f"SPY {'상승' if code == 'g' else '하락'} 국면 (200일선 {f.base.iloc[-1] / f.ma200.iloc[-1] * 100 - 100:+.1f}%)" + _flip_short(f, "up"),
                      "score": None, "tilt": {g["id"]: int(g["hist"]["CASH"].iloc[-1]) for g in groups}, "total": None, "analog": None, "bt": []})
     return {"rows": rows}
 
@@ -873,26 +891,23 @@ def market_summary(m: pd.DataFrame, frames: dict, groups: list[dict], comb: dict
     """맨 위에 보여 줄 시장 요약 몇 줄."""
     out = []
     fg, vix, c = m.fg.iloc[-1], m.vix.iloc[-1], m.sbc.iloc[-1]
-    if m.fear.iloc[-1]:
-        out.append(f"심리: 공포 구간 (공포탐욕 {fg:.0f}, VIX {vix:.1f}). 과거엔 이런 때 3개월 뒤 성과가 평소보다 좋았지만, 그 전에 더 빠지는 경우도 흔했다.")
-    elif m.greed.iloc[-1]:
-        out.append(f"심리: 과열 구간 (공포탐욕 {fg:.0f}, SPY RSI {m.spy_rsi.iloc[-1]:.0f}). 과거엔 이후 3개월 수익이 평소보다 낮았다.")
-    else:
-        out.append(f"심리: {mood_name(fg, vix, False, False)} (공포탐욕 {fg:.0f}, VIX {vix:.1f}).")
+    reg = []
+    for t in ("SPY", "QQQ"):
+        if t in frames:
+            f = frames[t]
+            reg.append(f"{t} {'상승' if f.up_next.iloc[-1] else '하락'} 국면 (200일선 {f.base.iloc[-1] / f.ma200.iloc[-1] * 100 - 100:+.1f}%)")
+    out.append("추세: " + " · ".join(reg))
     sv = m.sahm_next.iloc[-1]
     if sv == sv:
-        out.append(f"경기: 실업률 상승 신호 {sv:+.2f}%p ({'켜짐 → 월말 10개월선 아래인 주식은 방어 구간' if sv >= 0.5 else '꺼짐'}, 0.5 이상이면 켜짐)."
-                   + (" " + _sahm_pending(m) + "." if _sahm_pending(m) else ""))
-    if m.cpi_yoy.notna().iloc[-1]:
-        out.append(f"참고 · 물가·금리: 10년 금리 6개월 {m.y10_chg6.iloc[-1]:+.2f}%p, 물가 1년 {m.cpi_yoy.iloc[-1]:.1f}% (6개월 전 {m.cpi_yoy6.iloc[-1]:.1f}%) → 점수 {int(m.macro.iloc[-1]):+d}.")
-    tr = [f"{t} {'위' if frames[t].base.iloc[-1] > frames[t].ma200.iloc[-1] else '아래'}" for t in ("SPY", "QQQ") if t in frames]
-    out.append("추세: 200일선 " + ", ".join(tr) + ".")
+        out.append(f"경기: 실업률 신호 {sv:+.2f} " + ("켜짐 → 월말에 10개월선 아래인 주식은 방어 구간" if sv >= 0.5 else "꺼짐 (0.5부터 켜짐)")
+                   + (" · " + _sahm_pending(m) if _sahm_pending(m) else ""))
     dest, _ = hedge_dest(c)
-    out.append(f"채권: 주식·채권 60일 상관 {c:+.2f} → " + ("TLT가 주식 하락을 막아 줄 가능성 높음." if c < -0.3 else "TLT 방어 기대 낮음." if c > 0 else "방어 효과 애매.")
-               + f" 방어 구간에 피할 곳은 {dest} (상관 0 미만이면 TLT).")
-    rows = comb["rows"]
-    out.append("판정: " + " · ".join(f"{r['id'] if r['id'] != 'CASH' else '대기자금'} {r['verdict']}" for r in rows) + ".")
-    out.append("판정은 마지막 종가로 정해 다음 거래일부터 적용합니다. 200일선 ±2% 띠와 월말 기준이라 상품마다 1년에 2번 안팎만 바뀝니다 (TLT는 회색을 자주 오감).")
+    out.append(f"채권: 주식·채권 상관 {c:+.2f} → " + ("TLT가 주식 하락을 막아 줄 가능성 높음" if c < -0.3 else "TLT도 같이 빠지기 쉬움" if c > 0 else "TLT 방어 효과 애매")
+               + f" · 방어 구간이 오면 피할 곳은 {dest}")
+    mood = mood_name(fg, vix, bool(m.fear.iloc[-1]), bool(m.greed.iloc[-1]))
+    out.append(f"심리: {mood} (공포탐욕 {fg:.0f}, VIX {vix:.1f})"
+               + (" · 과거엔 이런 때 3개월 뒤가 평소보다 좋았음" if m.fear.iloc[-1] else " · 과거엔 이런 때 3개월 뒤가 평소보다 약했음" if m.greed.iloc[-1] else "")
+               + " · 판정엔 안 씀")
     return out
 
 
