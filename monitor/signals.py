@@ -611,9 +611,8 @@ def verdict_codes(f: pd.DataFrame, m: pd.DataFrame, t: str, ref_up: pd.Series | 
         code = np.where(sbc < -0.3, "g", np.where(sbc > 0, "y", "n"))
     elif t == "CASH":
         code = np.where(ref_up, "g", "y")
-    elif t == "GOLD":
-        up = f.up_next if nxt else f.up
-        code = np.where(f.prem >= GOLD_PREM_HIGH, "y", np.where(up, "g", "n"))
+    elif t == "GOLD":   # 괴리율로만 (국제 금 추세는 검증 탈락)
+        code = np.where(f.prem >= GOLD_PREM_HIGH, "y", np.where(f.prem.notna(), "g", "-"))
     else:
         dfn, up = (f.defense_next, f.up_next) if nxt else (f.defense, f.up)
         code = np.where(dfn, "y", np.where(up, "g", "n"))
@@ -625,13 +624,13 @@ V_LABEL = {
     "lev": {"g": ("2배 보유 구간", "buy"), "y": ("2배 쉬는 구간", "caution")},
     "tlt": {"g": ("방어처로 적합", "buy"), "n": ("방어 효과 애매", "hold"), "y": ("방어처로 부적합", "caution")},
     "cash": {"g": ("2배(SSO)로 운용하는 구간", "buy"), "y": ("현금으로 보관하는 구간", "caution")},
-    "gold": {"g": ("보유 (상승 국면)", "buy"), "n": ("보유하되 주의 (하락 국면)", "hold"), "y": ("새로 사기엔 비쌈 (괴리율 5% 이상)", "caution")},
+    "gold": {"g": ("보유 (괴리율 평소)", "buy"), "y": ("새로 사기엔 비쌈 (괴리율 5% 이상)", "caution")},
 }
 GOLD_PREM_HIGH = 5.0  # KRX 괴리율(%) 이 이상이면 노랑: 과거 이후 3개월 국제 금보다 평균 8%p 넘게 덜 벌었음 (docs/gold.md 6절)
 
 
 def gold_frame(ctx, m: pd.DataFrame) -> pd.DataFrame | None:
-    """금 줄: 국제 금(GC=F, 달러) 200일선 ±2% 띠 국면 + KRX 괴리율. 다른 상품처럼 달러 가격으로 국면을 잰다.
+    """금 줄: KRX 괴리율로 색을 정하고, 국제 금(GC=F, 달러) 200일선 국면은 흐름으로만 보여 준다.
     prem 은 미국 날짜 D 에 그날까지 나온 마지막 KRX 괴리율(KRX 는 한국 시간 15:30 마감이라 같은 날짜가 먼저 끝남)."""
     from .indicators import gold_premium
     if not (ctx.has("GOLD") and ctx.has("KRX_GOLD") and ctx.has("USDKRW")):
@@ -666,27 +665,25 @@ def _brief(t: str, code: str, f: pd.DataFrame, dist: float, sbc: float) -> str:
 
 
 def _gold_row(f: pd.DataFrame) -> dict:
-    """오늘의 판단 금 줄. 괴리율은 가장 최근 KRX 종가 기준(카드와 같은 값)."""
+    """오늘의 판단 금 줄. 색은 KRX 괴리율로만 정한다(근거가 남은 유일한 금 신호). 괴리율은 가장 최근 KRX 종가 기준(카드와 같은 값).
+    국제 금 200일선 국면은 검증에서 탈락한 추세 규칙이라 색에 쓰지 않고 흐름만 보여 준다."""
     gs = GOLD_CTX["stats"]
     pv = gs["pv"]
     up = bool(f.up_next.iloc[-1])
-    code = "y" if pv >= GOLD_PREM_HIGH else ("g" if up else "n")
+    code = "y" if pv >= GOLD_PREM_HIGH else "g"
     verdict, tone = V_LABEL["gold"][code]
     dist = f.base.iloc[-1] / f.ma200.iloc[-1] - 1
-    why = [f"국제 금 200일선 대비 {dist * 100:+.1f}% → " + ("상승 국면" if up else "하락 국면") + _flip_note(f, "up"),
-           f"KRX 괴리율 {pv:+.1f}% (국제 시세보다 비싼 정도, 평소 {gs['lo']:+.1f}~{gs['hi']:+.1f}%) → "
+    why = [f"KRX 괴리율 {pv:+.1f}% (국제 시세보다 비싼 정도, 평소 {gs['lo']:+.1f}~{gs['hi']:+.1f}%) → "
            + (f"5% 이상: 과거 이럴 때 산 KRX 금은 이후 3개월 국제 금보다 평균 {abs(gs['gap'] or 0):.1f}%p 덜 벌었음. 새로 사기는 기다리고, 팔 생각이면 유리한 때"
-              if code == "y" else "2% 이상: 평소보다 비쌈. 새로 살 때 주의" if pv >= 2 else "평소 수준")]
-    if code != "y":
-        why.append("상승 국면 → 계속 보유" if up else
-                   "하락 국면이지만 금에 추세 규칙(하락 때 현금)을 쓰면 계속 보유보다 나빴음 (1975년 이후 검증, 규칙·근거 탭) → 회색은 흐름 표시")
+              if code == "y" else "5% 미만 → 보유 (2% 이상이면 평소보다 비싸니 새로 살 때 주의)" if pv >= 2 else "5% 미만 → 보유"),
+           f"국제 금 200일선 대비 {dist * 100:+.1f}% ({'상승' if up else '하락'} 국면) · 흐름 표시일 뿐 색엔 안 씀: 하락 때 현금으로 바꾸는 금 추세 규칙은 1975년 이후 검증에서 계속 보유보다 나빴음"]
     tags = [f"괴리율 {pv:+.1f}%"] if 2 <= pv < GOLD_PREM_HIGH else []
     notes = []
     ev = GOLD_CTX.get("crash")
     if ev:
         notes.append(f"주식이 3개월에 5% 넘게 빠졌을 때 금이 오른 비율 {ev['gold']}% (TLT {ev.get('tlt', '-')}%, {ev['from']}~)")
     notes.append("세금: KRX 금현물 매매차익 비과세 · 실물로 찾으면 부가세 10%")
-    brief = f"국제 금 200일선 {dist * 100:+.1f}% · {'상승' if up else '하락'} 국면 · 괴리율 {pv:+.1f}%" + _flip_short(f, "up")
+    brief = f"괴리율 {pv:+.1f}% (5% 이상이면 노랑) · 국제 금 200일선 {dist * 100:+.1f}%"
     return {"id": "GOLD", "name": NAMES["GOLD"], "verdict": verdict, "tone": tone, "tags": tags, "why": why, "notes": notes,
             "brief": brief, "score": None, "tilt": {}, "total": None, "analog": None, "bt": []}
 

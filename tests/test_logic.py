@@ -697,8 +697,9 @@ def test_gold_premium_and_card():
 
 
 def test_gold_verdict_codes():
-    """금 색: 괴리율 5% 이상 노랑, 아니면 국제 금 200일선 띠 상승 초록 / 하락 회색."""
+    """금 색: 괴리율로만. 5% 이상 노랑, 아니면 초록 (국제 금 국면과 상관없음), 괴리율 자료 없으면 '-'."""
     from monitor.signals import verdict_codes
     idx = pd.bdate_range("2024-01-01", periods=3)
-    f = pd.DataFrame({"close": [1.0, 1.0, 1.0], "up_next": [True, False, True], "prem": [1.0, 2.0, 5.0]}, index=idx)
-    assert list(verdict_codes(f, pd.DataFrame(index=idx), "GOLD", nxt=True)) == ["g", "n", "y"]
+    f = pd.DataFrame({"close": [1.0, 1.0, 1.0, 1.0], "up_next": [True, False, False, True], "prem": [1.0, 2.0, 5.0, np.nan]},
+                     index=pd.bdate_range("2024-01-01", periods=4))
+    assert list(verdict_codes(f, pd.DataFrame(index=f.index), "GOLD", nxt=True)) == ["g", "g", "y", "-"]

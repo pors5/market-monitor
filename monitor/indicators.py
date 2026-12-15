@@ -447,7 +447,7 @@ def gold_card(ctx, cfg):
     up = bool(bst.iloc[-1])
     trig = ma.iloc[-1] * (0.98 if up else 1.02)
     dist = trig / g.iloc[-1] - 1
-    rows.append(["국제 금 국면", "상승" if up else "하락",
+    rows.append(["국제 금 국면 (색엔 안 씀)", "상승" if up else "하락",
                  f"${g.iloc[-1]:,.0f} · 200일선 대비 {(g.iloc[-1] / ma.iloc[-1] - 1) * 100:+.1f}% · {'하락' if up else '상승'} 전환 ${trig:,.0f} ({dist * 100:+.1f}%) · 고점 대비 {(g.iloc[-1] / g.max() - 1) * 100:+.1f}% ({g.index[-1]:%m/%d} 뉴욕 종가, 달러/온스)"])
     fx = ctx.level("USDKRW")
     rows.append(["원달러", f"{fx.iloc[-1]:,.0f}원", f"1개월 {(fx.iloc[-1] / fx.asof(fx.index[-1] - pd.DateOffset(months=1)) - 1) * 100:+.1f}% · 환율이 오르면 KRX 금도 오름"])
@@ -464,7 +464,7 @@ def gold_card(ctx, cfg):
         rows.append(["주식 급락 때", f"{ev['gold']}%", f"S&P500이 3개월에 5% 넘게 빠졌을 때 금이 오른 비율 (TLT {ev.get('tlt', '-')}%, 독립 사례 {ev['eps']}번, {ev['from']}~, 달러)"])
     c = card(cfg["title"], f"{k.iloc[-1]:,.0f}원/g", f"괴리율 {pv:+.1f}% {st}", tone,
              f"{k.index[-1]:%Y-%m-%d} KRX 종가 · 아래 선은 최근 1년 괴리율", prem.iloc[-250:])
-    return _gauge(c, "판정", rows, ["금 색"], abs(pv - 5) < 1 or abs(dist) < NEAR)
+    return _gauge(c, "판정", rows, ["금 색"], abs(pv - 5) < 1)
 
 
 TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite, macro_env,
