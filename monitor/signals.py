@@ -548,7 +548,7 @@ def _bt_total(tot: pd.Series, c: pd.Series) -> list[dict]:
 
 
 NAMES = {"SPY": "SPY (S&P500)", "QQQ": "QQQ (나스닥100)", "SCHD": "SCHD (배당)", "TLT": "TLT (미국 장기채)",
-         "SSO": "SSO (S&P500 2배)", "QLD": "QLD (나스닥100 2배)", "CASH": "대기자금 (현금)"}
+         "SSO": "SSO (S&P500 2배)", "QLD": "QLD (나스닥100 2배)", "CASH": "대기자금 (현금)", "GOLD": "금 (KRX 금현물)"}
 
 
 # 긴 자료 검증 결과 (tools/redesign_study.py → docs/redesign.md). 화면 근거 문장에 쓴다.
@@ -611,6 +611,9 @@ def verdict_codes(f: pd.DataFrame, m: pd.DataFrame, t: str, ref_up: pd.Series | 
         code = np.where(sbc < -0.3, "g", np.where(sbc > 0, "y", "n"))
     elif t == "CASH":
         code = np.where(ref_up, "g", "y")
+    elif t == "GOLD":
+        up = f.up_next if nxt else f.up
+        code = np.where(f.prem >= GOLD_PREM_HIGH, "y", np.where(up, "g", "n"))
     else:
         dfn, up = (f.defense_next, f.up_next) if nxt else (f.defense, f.up)
         code = np.where(dfn, "y", np.where(up, "g", "n"))
@@ -622,7 +625,21 @@ V_LABEL = {
     "lev": {"g": ("2배 보유 구간", "buy"), "y": ("2배 쉬는 구간", "caution")},
     "tlt": {"g": ("방어처로 적합", "buy"), "n": ("방어 효과 애매", "hold"), "y": ("방어처로 부적합", "caution")},
     "cash": {"g": ("2배(SSO)로 운용하는 구간", "buy"), "y": ("현금으로 보관하는 구간", "caution")},
+    "gold": {"g": ("보유 (상승 국면)", "buy"), "n": ("보유하되 주의 (하락 국면)", "hold"), "y": ("새로 사기엔 비쌈 (괴리율 5% 이상)", "caution")},
 }
+GOLD_PREM_HIGH = 5.0  # KRX 괴리율(%) 이 이상이면 노랑: 과거 이후 3개월 국제 금보다 평균 8%p 넘게 덜 벌었음 (docs/gold.md 6절)
+
+
+def gold_frame(ctx, m: pd.DataFrame) -> pd.DataFrame | None:
+    """금 줄: 국제 금(GC=F, 달러) 200일선 ±2% 띠 국면 + KRX 괴리율. 다른 상품처럼 달러 가격으로 국면을 잰다.
+    prem 은 미국 날짜 D 에 그날까지 나온 마지막 KRX 괴리율(KRX 는 한국 시간 15:30 마감이라 같은 날짜가 먼저 끝남)."""
+    from .indicators import gold_premium
+    if not (ctx.has("GOLD") and ctx.has("KRX_GOLD") and ctx.has("USDKRW")):
+        return None
+    f = product_frame(ctx, "GOLD", m)
+    pr = gold_premium(ctx).round(1)
+    f["prem"] = pr.reindex(f.index.union(pr.index)).ffill(limit=5).reindex(f.index)
+    return f
 
 
 def _flip_note(f: pd.DataFrame, col: str) -> str:
@@ -646,6 +663,35 @@ def _brief(t: str, code: str, f: pd.DataFrame, dist: float, sbc: float) -> str:
         return f"{BASE.get(t, t)} {reg}" + _flip_short(f, "up")
     tail = " · 방어 조건 둘 다 켜짐" if code == "y" else (" · 방어 조건은 아님" if code == "n" else "")
     return reg + tail + _flip_short(f, "up", "m10")
+
+
+def _gold_row(f: pd.DataFrame) -> dict:
+    """오늘의 판단 금 줄. 괴리율은 가장 최근 KRX 종가 기준(카드와 같은 값)."""
+    gs = GOLD_CTX["stats"]
+    pv = gs["pv"]
+    up = bool(f.up_next.iloc[-1])
+    code = "y" if pv >= GOLD_PREM_HIGH else ("g" if up else "n")
+    verdict, tone = V_LABEL["gold"][code]
+    dist = f.base.iloc[-1] / f.ma200.iloc[-1] - 1
+    why = [f"국제 금 200일선 대비 {dist * 100:+.1f}% → " + ("상승 국면" if up else "하락 국면") + _flip_note(f, "up"),
+           f"KRX 괴리율 {pv:+.1f}% (국제 시세보다 비싼 정도, 평소 {gs['lo']:+.1f}~{gs['hi']:+.1f}%) → "
+           + (f"5% 이상: 과거 이럴 때 산 KRX 금은 이후 3개월 국제 금보다 평균 {abs(gs['gap'] or 0):.1f}%p 덜 벌었음. 새로 사기는 기다리고, 팔 생각이면 유리한 때"
+              if code == "y" else "2% 이상: 평소보다 비쌈. 새로 살 때 주의" if pv >= 2 else "평소 수준")]
+    if code != "y":
+        why.append("상승 국면 → 계속 보유" if up else
+                   "하락 국면이지만 금에 추세 규칙(하락 때 현금)을 쓰면 계속 보유보다 나빴음 (1975년 이후 검증, 규칙·근거 탭) → 회색은 흐름 표시")
+    tags = [f"괴리율 {pv:+.1f}%"] if 2 <= pv < GOLD_PREM_HIGH else []
+    notes = []
+    ev = GOLD_CTX.get("crash")
+    if ev:
+        notes.append(f"주식이 3개월에 5% 넘게 빠졌을 때 금이 오른 비율 {ev['gold']}% (TLT {ev.get('tlt', '-')}%, {ev['from']}~)")
+    notes.append("세금: KRX 금현물 매매차익 비과세 · 실물로 찾으면 부가세 10%")
+    brief = f"국제 금 200일선 {dist * 100:+.1f}% · {'상승' if up else '하락'} 국면 · 괴리율 {pv:+.1f}%" + _flip_short(f, "up")
+    return {"id": "GOLD", "name": NAMES["GOLD"], "verdict": verdict, "tone": tone, "tags": tags, "why": why, "notes": notes,
+            "brief": brief, "score": None, "tilt": {}, "total": None, "analog": None, "bt": []}
+
+
+GOLD_CTX: dict = {}
 
 
 def _sahm_pending(m: pd.DataFrame) -> str:
@@ -735,6 +781,8 @@ def combine(groups: list[dict], frames: dict, m: pd.DataFrame, an: dict, ta_toda
                      "brief": _brief(t, code, f, dist, sbc),
                      "score": None, "tilt": {g["id"]: int(g["hist"][t].iloc[-1]) for g in groups if t in g["hist"]},
                      "total": None, "analog": an.get(t), "bt": []})
+    if frames.get("GOLD") is not None:
+        rows.insert(next((i + 1 for i, x in enumerate(rows) if x["id"] == "TLT"), len(rows)), _gold_row(frames["GOLD"]))
     if "SPY" in frames:
         f = frames["SPY"]
         code = "g" if f.up_next.iloc[-1] else "y"
@@ -921,11 +969,17 @@ def build_all(ctx, ta_today: dict | None) -> tuple[dict, dict, pd.DataFrame]:
     groups = group_scores(ctx, frames, m, ta_today)
     an = analogs(frames)
     tev = tlt_evidence(ctx)
-    comb = combine(groups, frames, m, an, ta_today, tev)
+    gf = gold_frame(ctx, m)
+    if gf is not None:
+        from .indicators import gold_crash_evidence, gold_stats
+        GOLD_CTX.clear()
+        GOLD_CTX.update(stats=gold_stats(ctx), crash=gold_crash_evidence(ctx))
+    fx = {**frames, "GOLD": gf} if gf is not None else frames
+    comb = combine(groups, fx, m, an, ta_today, tev)
     view = [{**{k: v for k, v in g.items() if k != "hist"}, "tilt": {t: int(s.iloc[-1]) for t, s in g["hist"].items()}} for g in groups]
     tier = ctx.rules.get("tiers", [{"drawdown": 0.10}])[0]["drawdown"] if ctx.rules else 0.10
     return {"groups": view, "combine": comb, "signals": REPORT, "walk": walkforward_report(frames), "tlt_ev": tev,
-            "vhist": (vh := verdict_history(frames, m, tier)),
+            "vhist": (vh := verdict_history(fx, m, tier)),
             "bt": verdict_backtest(ctx, frames, m, ctx.level("DFF") if ctx.has("DFF") else (ctx.level("DGS2") if ctx.has("DGS2") else None)),
             "summary": market_summary(m, frames, groups, comb)}, frames, m
 
@@ -940,9 +994,9 @@ def verdict_history(frames: dict, m: pd.DataFrame, tier: float = 0.10, start: st
     idx = m.index[m.index >= start]
     mm = m.reindex(idx)
     out = {"dates": [d.strftime("%Y-%m-%d") for d in idx], "prod": {}}
-    for t in PRODUCTS + ["CASH"]:
+    for t in PRODUCTS + ["GOLD", "CASH"]:
         src = "SPY" if t == "CASH" else t
-        if src not in frames:
+        if frames.get(src) is None:
             continue
         f = frames[src].reindex(idx)
         code = verdict_codes(f, mm, t, f.up_next if t == "CASH" else None, nxt=True)
@@ -958,6 +1012,8 @@ def verdict_history(frames: dict, m: pd.DataFrame, tier: float = 0.10, start: st
         years = max((v.index[-1] - v.index[0]).days / 365.25, 0.1)
         out["prod"][t] = {"code": "".join(code.values), "stats": st, "changes": round(float((v != v.shift()).sum() - 1) / years, 1),
                           "run_med": int(rl.median()), "run_mean": int(round(rl.mean())), "dca": None, "score": None}
+        if t == "GOLD":   # 겹쳐보기에 국제 금 가격이 없어서 판정 기록 그림용으로 따로 넣음
+            out["prod"][t]["px"] = [None if x != x else round(float(x), 1) for x in f.close.values]
     return out
 
 

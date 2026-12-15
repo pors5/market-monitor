@@ -409,11 +409,12 @@ def gold_crash_evidence(ctx) -> dict | None:
     return out
 
 
-def gold_card(ctx, cfg):
-    """KRX 금현물을 살 때·팔 때 볼 것: 괴리율(국제 시세보다 얼마나 비싼가), 국제 금 흐름, 환율. 판정에 안 씀."""
+def gold_stats(ctx) -> dict:
+    """괴리율 지금 값·평소 범위·상태, 그리고 괴리율 5% 이상일 때 산 KRX 금이 이후 3개월 국제 금(원화)보다 덜 오른 정도.
+    카드와 오늘의 판단(금 줄)이 같이 쓴다. 판정 색과 어긋나지 않게 소수 첫째 자리로 반올림한 값으로 나눈다."""
     k = ctx.level("KRX_GOLD")
     prem = gold_premium(ctx)
-    pv = round(float(prem.iloc[-1]), 1)   # 보이는 숫자와 판정이 어긋나지 않게
+    pv = round(float(prem.iloc[-1]), 1)
     lo, hi = round(float(prem.quantile(0.1)), 1), round(float(prem.quantile(0.9)), 1)
     if pv >= 5:
         st, tone = "매우 비쌈", "hot"
@@ -423,18 +424,31 @@ def gold_card(ctx, cfg):
         st, tone = "쌈", "ok"
     else:
         st, tone = "평소 수준", "na"
-    rows = [["괴리율", f"{pv:+.1f}%", f"국제 시세(국제 금×환율)보다 비싼 정도. 평소 {lo:+.1f}~{hi:+.1f}% ({prem.index[0]:%Y}~ 10~90%) · 2% 이상 비쌈 · 5% 이상 매우 비쌈"]]
-    # 괴리율이 높을 때 산 뒤: KRX가 국제 금(원화)보다 덜 올랐나
-    kf = k.reindex(prem.index).shift(-63) / k.reindex(prem.index) - 1
-    intl = k.reindex(prem.index) / (1 + prem / 100)
-    gf = intl.shift(-63) / intl - 1
+    kk = k.reindex(prem.index)
+    intl = kk / (1 + prem / 100)
+    kf, gf = kk.shift(-63) / kk - 1, intl.shift(-63) / intl - 1
     hm = (prem >= 5) & kf.notna() & gf.notna()
-    if hm.sum() >= 10:
-        rows.append(["괴리율 5% 이상에 샀다면", f"{(kf[hm] - gf[hm]).mean() * 100:+.1f}%p",
-                     f"이후 3개월 KRX 금이 국제 금(원화)보다 덜 오른 정도 ({int(hm.sum())}일). 괴리율이 줄면서 손해"])
+    gap = round(float((kf[hm] - gf[hm]).mean() * 100), 1) if hm.sum() >= 10 else None
+    return {"prem": prem, "pv": pv, "lo": lo, "hi": hi, "state": st, "tone": tone, "intl": intl,
+            "gap": gap, "gap_days": int(hm.sum()), "from": int(prem.index[0].year), "date": prem.index[-1]}
+
+
+def gold_card(ctx, cfg):
+    """KRX 금현물을 살 때·팔 때 볼 것: 괴리율(국제 시세보다 얼마나 비싼가), 국제 금 흐름, 환율. 판정에 안 씀."""
+    k = ctx.level("KRX_GOLD")
+    gs = gold_stats(ctx)
+    prem, pv, lo, hi, st, tone, intl = gs["prem"], gs["pv"], gs["lo"], gs["hi"], gs["state"], gs["tone"], gs["intl"]
+    rows = [["괴리율", f"{pv:+.1f}%", f"국제 시세(국제 금×환율)보다 비싼 정도. 평소 {lo:+.1f}~{hi:+.1f}% ({gs['from']}~ 10~90%) · 2% 이상 비쌈 · 5% 이상 매우 비쌈"]]
+    if gs["gap"] is not None:
+        rows.append(["괴리율 5% 이상에 샀다면", f"{gs['gap']:+.1f}%p",
+                     f"이후 3개월 KRX 금이 국제 금(원화)보다 덜 오른 정도 ({gs['gap_days']}일). 괴리율이 줄면서 손해"])
     g = ctx.level("GOLD")
-    ma = g.rolling(200).mean()
-    rows.append(["국제 금", f"${g.iloc[-1]:,.0f}", f"200일선 대비 {(g.iloc[-1] / ma.iloc[-1] - 1) * 100:+.1f}% · 고점 대비 {(g.iloc[-1] / g.max() - 1) * 100:+.1f}% ({g.index[-1]:%m/%d} 뉴욕 종가, 달러/온스)"])
+    bst, ma = _band(g)
+    up = bool(bst.iloc[-1])
+    trig = ma.iloc[-1] * (0.98 if up else 1.02)
+    dist = trig / g.iloc[-1] - 1
+    rows.append(["국제 금 국면", "상승" if up else "하락",
+                 f"${g.iloc[-1]:,.0f} · 200일선 대비 {(g.iloc[-1] / ma.iloc[-1] - 1) * 100:+.1f}% · {'하락' if up else '상승'} 전환 ${trig:,.0f} ({dist * 100:+.1f}%) · 고점 대비 {(g.iloc[-1] / g.max() - 1) * 100:+.1f}% ({g.index[-1]:%m/%d} 뉴욕 종가, 달러/온스)"])
     fx = ctx.level("USDKRW")
     rows.append(["원달러", f"{fx.iloc[-1]:,.0f}원", f"1개월 {(fx.iloc[-1] / fx.asof(fx.index[-1] - pd.DateOffset(months=1)) - 1) * 100:+.1f}% · 환율이 오르면 KRX 금도 오름"])
     # 1개월 KRX 금 변화 = 국제 금 × 환율 × 괴리율
@@ -449,8 +463,8 @@ def gold_card(ctx, cfg):
     if ev:
         rows.append(["주식 급락 때", f"{ev['gold']}%", f"S&P500이 3개월에 5% 넘게 빠졌을 때 금이 오른 비율 (TLT {ev.get('tlt', '-')}%, 독립 사례 {ev['eps']}번, {ev['from']}~, 달러)"])
     c = card(cfg["title"], f"{k.iloc[-1]:,.0f}원/g", f"괴리율 {pv:+.1f}% {st}", tone,
-             f"{k.index[-1]:%Y-%m-%d} KRX 종가 · 판정엔 안 씀 · 아래 선은 최근 1년 괴리율", prem.iloc[-250:])
-    return _gauge(c, "참고", rows)
+             f"{k.index[-1]:%Y-%m-%d} KRX 종가 · 아래 선은 최근 1년 괴리율", prem.iloc[-250:])
+    return _gauge(c, "판정", rows, ["금 색"], abs(pv - 5) < 1 or abs(dist) < NEAR)
 
 
 TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite, macro_env,
