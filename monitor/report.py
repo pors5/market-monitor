@@ -47,7 +47,14 @@ def overlay_data(ctx):
             dy = (df[t].pct_change() - raw.pct_change()).dropna()
             dy = dy[dy > 1e-4]
             div[t] = {int(df.index.get_loc(d)): round(float(v), 5) for d, v in dy.items()}
-    return {"dates": _dates(df.index), "series": {t: _arr(df[t], 3) for t in ctx.products}, "fx": _arr(fx, 2), "div": div}
+    series = {t: _arr(df[t], 3) for t in ctx.products}
+    notax = []
+    if ctx.has("KRX_GOLD"):
+        # KRX 금(원/g)을 그날 환율로 나눠 달러처럼 넣는다 → 화면의 원화 보기에서 다시 곱하면 KRX 가격 그대로
+        k = ctx.level("KRX_GOLD").reindex(df.index)
+        series["KRX 금"] = _arr(k / fx, 6)
+        notax.append("KRX 금")
+    return {"dates": _dates(df.index), "series": series, "fx": _arr(fx, 2), "div": div, "notax": notax}
 
 
 def _aligned_levels(ctx, names, years):

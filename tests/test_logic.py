@@ -676,3 +676,21 @@ def test_template_script_parses(tmp_path):
     p.write_text(js, encoding="utf-8")
     r = subprocess.run([node, "--check", str(p)], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 0, r.stderr
+
+
+def test_gold_premium_and_card():
+    """괴리율 = KRX ÷ (국제 금 × 환율 ÷ 31.1035) − 1. KRX 마감 시각의 국제 금은 뉴욕 전날 6 : 그날 4."""
+    idx = pd.bdate_range("2020-01-01", periods=400)
+    gold = pd.Series(2000.0, index=idx)
+    gold.iloc[-1] = 2100.0                        # 마지막 날 뉴욕 종가만 오름
+    fx = pd.Series(1300.0, index=idx)
+    fair = 2000.0 * 1300 / indicators.OZ
+    krx = pd.Series(fair * 1.01, index=idx)       # 평소 +1%
+    krx.iloc[-1] = (0.6 * 2000 + 0.4 * 2100) * 1300 / indicators.OZ * 1.06
+    ctx = Ctx(prices=pd.DataFrame({"GOLD": gold, "USDKRW": fx, "SPY": pd.Series(100.0, index=idx)}),
+              fred={"KRX_GOLD": krx})
+    prem = indicators.gold_premium(ctx)
+    assert prem.iloc[-2] == pytest.approx(1.0, abs=1e-6)
+    assert prem.iloc[-1] == pytest.approx(6.0, abs=1e-6)
+    c = indicators.gold_card(ctx, {"title": "금"})
+    assert c["tier"] == "참고" and c["tone"] == "hot" and "매우 비쌈" in c["status"]

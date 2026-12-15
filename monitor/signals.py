@@ -857,6 +857,7 @@ RATIO_MEANING = {
     ("QQQ", "TLT"): "오르면 위험자산(기술주)이 안전자산(장기채)보다 강함. 시장의 위험 선호.",
     ("HYG", "IEF"): "오르면 하이일드(신용 낮은 회사채)가 국채보다 강함. 돈을 빌려주는 쪽이 위험을 기꺼이 지는 중 = 신용 위험 선호.",
     ("SCHD", "QQQ"): "오르면 배당주가 기술주보다 강함. 성장주에서 가치주로 돈이 옮겨 가는지 본다.",
+    ("GOLD", "SPY"): "오르면 금이 주식보다 강함. 불안하거나 달러가 약할 때 오르는 편 (금은 국제 금, 달러 기준).",
 }
 
 
@@ -905,7 +906,7 @@ def market_summary(m: pd.DataFrame, frames: dict, groups: list[dict], comb: dict
     out.append(f"채권: 주식·채권 상관 {c:+.2f} → " + ("TLT가 주식 하락을 막아 줄 가능성 높음" if c < -0.3 else "TLT도 같이 빠지기 쉬움" if c > 0 else "TLT 방어 효과 애매")
                + f" · 방어 구간이 오면 피할 곳은 {dest}")
     mood = mood_name(fg, vix, bool(m.fear.iloc[-1]), bool(m.greed.iloc[-1]))
-    out.append(f"심리: {mood} (공포탐욕 {fg:.0f}, VIX {vix:.1f})"
+    out.append(f"심리: {mood} (" + ", ".join(x for x in (f"공포탐욕 {fg:.0f}" if fg == fg else "", f"VIX {vix:.1f}" if vix == vix else "") if x) + ")"
                + (" · 과거엔 이런 때 3개월 뒤가 평소보다 좋았음" if m.fear.iloc[-1] else " · 과거엔 이런 때 3개월 뒤가 평소보다 약했음" if m.greed.iloc[-1] else "")
                + " · 판정엔 안 씀")
     return out

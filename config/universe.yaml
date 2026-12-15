@@ -10,6 +10,7 @@ market:
   DXY: "DX-Y.NYB"
   OIL: "CL=F"
   USDKRW: "KRW=X"
+  GOLD: "GC=F"   # 국제 금 (뉴욕 선물, 달러/온스). KRX 금현물은 data.fetch_krx_gold
   HYG: HYG   # 하이일드 회사채 ETF (직접 계산 공포탐욕지수용)
   IEF: IEF   # 미국 7~10년 국채 ETF (같은 용도)
 
@@ -30,6 +31,8 @@ labels:
   DXY: 달러인덱스
   OIL: WTI 유가
   USDKRW: 원달러
+  GOLD: 국제 금
+  KRX_GOLD: KRX 금현물(원/g)
   FEAR_GREED: 공포탐욕지수
   FG_REPLICA: 공포탐욕(직접 계산)
   HYG: 하이일드채 ETF

@@ -374,9 +374,88 @@ def my_rules_card(ctx, cfg):
     return _gauge(c, "내 규칙", rows)
 
 
+OZ = 31.1035  # 1트로이온스 = 31.1035g
+
+
+def gold_premium(ctx) -> pd.Series:
+    """KRX 금 괴리율(%): KRX 종가(15:30 KST) ÷ (국제 금 × 원달러 ÷ 31.1035) − 1.
+    KRX 마감 때의 국제 금은 뉴욕 전날 종가(9.5시간 전)와 그날 종가(14.5시간 뒤) 사이라 6:4로 섞는다.
+    국제 금은 선물(GC=F)이라 현물보다 0~1% 높아, 괴리율이 실제보다 그만큼 낮게 나올 수 있다."""
+    k = ctx.level("KRX_GOLD")
+    g, fx = ctx.level("GOLD"), ctx.level("USDKRW")
+    prev = g.reindex(k.index - pd.Timedelta(days=1), method="ffill").values
+    same = g.reindex(k.index).values
+    intl = pd.Series(np.where(np.isnan(same), prev, 0.6 * prev + 0.4 * same), index=k.index)
+    fxk = fx.reindex(k.index, method="ffill", limit=5)
+    return ((k / (intl * fxk / OZ) - 1) * 100).dropna()
+
+
+def gold_crash_evidence(ctx) -> dict | None:
+    """S&P500(SPY)이 이후 3개월에 5% 넘게 빠진 날, 같은 3개월 동안 금·TLT가 오른 비율 (달러 기준)."""
+    from .signals import episodes, fwd
+    if not (ctx.has("SPY") and ctx.has("GOLD")):
+        return None
+    s = ctx.level("SPY")
+    sf = fwd(s, 63)
+    gf = fwd(ctx.level("GOLD").reindex(s.index, method="ffill", limit=5), 63)
+    mk = (sf < -0.05) & gf.notna()
+    if not mk.any():
+        return None
+    out = {"gold": round(float((gf[mk] > 0).mean() * 100)), "eps": int(episodes(mk).sum()), "from": int(gf.dropna().index[0].year)}
+    if ctx.has("TLT"):
+        tf = fwd(ctx.level("TLT").reindex(s.index), 63)
+        m2 = mk & tf.notna()
+        out["tlt"] = round(float((tf[m2] > 0).mean() * 100)) if m2.any() else None
+    return out
+
+
+def gold_card(ctx, cfg):
+    """KRX 금현물을 살 때·팔 때 볼 것: 괴리율(국제 시세보다 얼마나 비싼가), 국제 금 흐름, 환율. 판정에 안 씀."""
+    k = ctx.level("KRX_GOLD")
+    prem = gold_premium(ctx)
+    pv = round(float(prem.iloc[-1]), 1)   # 보이는 숫자와 판정이 어긋나지 않게
+    lo, hi = round(float(prem.quantile(0.1)), 1), round(float(prem.quantile(0.9)), 1)
+    if pv >= 5:
+        st, tone = "매우 비쌈", "hot"
+    elif pv >= max(2.0, hi):
+        st, tone = "비쌈", "warn"
+    elif pv <= lo:
+        st, tone = "쌈", "ok"
+    else:
+        st, tone = "평소 수준", "na"
+    rows = [["괴리율", f"{pv:+.1f}%", f"국제 시세(국제 금×환율)보다 비싼 정도. 평소 {lo:+.1f}~{hi:+.1f}% ({prem.index[0]:%Y}~ 10~90%) · 2% 이상 비쌈 · 5% 이상 매우 비쌈"]]
+    # 괴리율이 높을 때 산 뒤: KRX가 국제 금(원화)보다 덜 올랐나
+    kf = k.reindex(prem.index).shift(-63) / k.reindex(prem.index) - 1
+    intl = k.reindex(prem.index) / (1 + prem / 100)
+    gf = intl.shift(-63) / intl - 1
+    hm = (prem >= 5) & kf.notna() & gf.notna()
+    if hm.sum() >= 10:
+        rows.append(["괴리율 5% 이상에 샀다면", f"{(kf[hm] - gf[hm]).mean() * 100:+.1f}%p",
+                     f"이후 3개월 KRX 금이 국제 금(원화)보다 덜 오른 정도 ({int(hm.sum())}일). 괴리율이 줄면서 손해"])
+    g = ctx.level("GOLD")
+    ma = g.rolling(200).mean()
+    rows.append(["국제 금", f"${g.iloc[-1]:,.0f}", f"200일선 대비 {(g.iloc[-1] / ma.iloc[-1] - 1) * 100:+.1f}% · 고점 대비 {(g.iloc[-1] / g.max() - 1) * 100:+.1f}% ({g.index[-1]:%m/%d} 뉴욕 종가, 달러/온스)"])
+    fx = ctx.level("USDKRW")
+    rows.append(["원달러", f"{fx.iloc[-1]:,.0f}원", f"1개월 {(fx.iloc[-1] / fx.asof(fx.index[-1] - pd.DateOffset(months=1)) - 1) * 100:+.1f}% · 환율이 오르면 KRX 금도 오름"])
+    # 1개월 KRX 금 변화 = 국제 금 × 환율 × 괴리율
+    d0 = k.index[-1] - pd.DateOffset(months=1)
+    if prem.index[0] <= d0:
+        kr = k.iloc[-1] / k.asof(d0) - 1
+        p0 = prem.asof(d0)
+        ir = intl.iloc[-1] / intl.asof(d0) - 1
+        fr = fx.iloc[-1] / fx.asof(d0) - 1
+        rows.append(["1개월 KRX 금", f"{kr * 100:+.1f}%", f"= 국제 금 {((1 + ir) / (1 + fr) - 1) * 100:+.1f}% · 환율 {fr * 100:+.1f}% · 괴리율 {p0:+.1f}% → {pv:+.1f}%"])
+    ev = gold_crash_evidence(ctx)
+    if ev:
+        rows.append(["주식 급락 때", f"{ev['gold']}%", f"S&P500이 3개월에 5% 넘게 빠졌을 때 금이 오른 비율 (TLT {ev.get('tlt', '-')}%, 독립 사례 {ev['eps']}번, {ev['from']}~, 달러)"])
+    c = card(cfg["title"], f"{k.iloc[-1]:,.0f}원/g", f"괴리율 {pv:+.1f}% {st}", tone,
+             f"{k.index[-1]:%Y-%m-%d} KRX 종가 · 판정엔 안 씀 · 아래 선은 최근 1년 괴리율", prem.iloc[-250:])
+    return _gauge(c, "참고", rows)
+
+
 TYPES = {f.__name__: f for f in [cpi_regime, drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite, macro_env,
                                  recession_watch, term_spread, credit_spread, regime_gauge, defense_gauge, hedge_gauge,
-                                 mood_card, econ_card, my_rules_card]}
+                                 mood_card, econ_card, my_rules_card, gold_card]}
 
 
 def compute_all(ctx, cards_cfg: list[dict]) -> list[dict]:

@@ -257,7 +257,7 @@ details.acc[open] > summary::after{content:'−'}
 
 <section id="s-overlay">
   <h2>겹쳐보기</h2><p class="sub">기간 시작을 0%로 맞춘 누적 수익률 (배당 재투자). 범례를 누르면 켜고 끕니다.</p>
-  <details class="more"><summary>세후 계산 방법</summary><p>개인 일반계좌 기준: 미국 배당 15% 원천징수 뒤 재투자, 사고팔 때 수수료·환전 0.1%씩, 그날 다 팔면 원화 매매차익(환차익 포함)의 22% 양도세. 연 250만 원 공제는 금액마다 달라 빼지 않았습니다(실제는 이보다 조금 나음). 세전은 세금·수수료 없이.</p></details>
+  <details class="more"><summary>세후 계산 방법</summary><p>개인 일반계좌 기준: 미국 배당 15% 원천징수 뒤 재투자, 사고팔 때 수수료·환전 0.1%씩, 그날 다 팔면 원화 매매차익(환차익 포함)의 22% 양도세. 연 250만 원 공제는 금액마다 달라 빼지 않았습니다(실제는 이보다 조금 나음). 세전은 세금·수수료 없이.</p><p>KRX 금은 매매차익 비과세라 수수료 0.1%씩만 뺍니다(실제 수수료는 증권사마다 다름). 2014년 3월부터 있습니다.</p></details>
   <div class="ctrl" id="ov-period"></div>
   <div class="ctrl" id="ov-cur"></div>
   <div class="ctrl" id="ov-tax"></div>
@@ -323,7 +323,7 @@ const D = /*__DATA__*/null;
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const dark = () => matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light' || document.documentElement.dataset.theme === 'dark';
 const pal = () => dark() ? D.colors.dark : D.colors.light;
-const colorOf = t => pal()[D.products.indexOf(t)] || css('--text2');
+const colorOf = t => t === 'KRX 금' ? '#c39a1f' : (pal()[D.products.indexOf(t)] || css('--text2'));
 // 폰: 차트를 끌어도 확대되지 않고 페이지가 스크롤되게. 값은 탭해서 본다
 const CFG = {responsive:true, displayModeBar:false, scrollZoom:false, doubleClick:false};
 
@@ -410,6 +410,7 @@ const HELP2 = {
   hedge_gauge: '최근 60일 SPY와 TLT가 반대로(−) 움직이면 주식이 빠질 때 TLT가 막아 줍니다. 같이(+) 움직이면(2022년처럼) TLT도 같이 빠지니 현금이 낫습니다.<br>TLT 색: −0.3 아래 초록, 0 위 노랑, 사이 회색.<br>방어 구간에 피할 곳: 0 아래면 TLT, 아니면 현금. 그래서 −0.3~0에선 TLT가 회색이어도 피할 곳은 TLT입니다(효과는 애매).',
   mood_card: '시장이 얼마나 겁먹었는지입니다. 판정엔 안 씁니다(이걸로 사는 시점을 바꾸면 꾸준히 사는 것을 못 이겼음). 겁먹고 팔지 않도록 보는 용도.<br>과거 극단적 공포 뒤 3개월은 평소보다 좋았고, 1년 뒤는 VIX 30 초과일 때만 뚜렷했습니다.',
   econ_card: '경기·금리 흐름입니다. 모두 판정엔 안 씁니다.<br>물가·금리 점수: 이후 3개월 수익을 조금 예측했지만 방어 조건으론 실업률 신호가 더 나았음.<br>장단기 금리차: 효과 없음. 신용 스프레드: 크게 벌어진 뒤엔 오히려 반등이 많았음.',
+  gold_card: '<b>살 때·팔 때 볼 것</b><br>① <b>괴리율</b>: KRX 금이 국제 시세(국제 금 × 환율)보다 얼마나 비싼가. 평소엔 0% 근처지만 금 열풍 때 크게 벌어짐(2025년 2월 +22%). 비쌀 때 사면 괴리율이 다시 줄면서 국제 금보다 덜 벌게 됨. 팔 때는 반대로 괴리율이 높을수록 유리.<br>② <b>환율</b>: KRX 금 = 국제 금 × 원달러. 국제 금이 그대로여도 환율이 내리면 KRX 금도 내림.<br>③ <b>세금·비용</b>: KRX 금현물 매매차익은 비과세, 장내 거래는 부가세도 없음. 실물로 찾으면 부가세 10%와 인출 비용. 수수료는 증권사마다 다름. 거래 시간 09:00~15:30.<br><b>판정엔 안 씀</b>: 금 추세 규칙, 방어 구간·대기자금을 금으로 두는 규칙 모두 1975년 이후 자료로 검증해 탈락(docs/gold.md).<br>괴리율 계산: 국제 금은 뉴욕 선물(GC=F)이라 현물보다 0~1% 높아 괴리율이 그만큼 낮게 나올 수 있고, KRX 마감 시각의 국제 시세는 앞뒤 뉴욕 종가로 어림함. 그래서 ±1% 안의 차이는 의미 없음.',
   my_rules_card: '직접 정한 하락 단계 규칙(고점 −10/−20/−30/−40%에서 대기자금 투입)과, 2배 상품이 1년 동안 기초지수×2만큼 벌었는지. 새 판정엔 안 씁니다(바로 투자보다 수익이 낮았음).',
 };
 function cardHTML(c){
@@ -503,8 +504,9 @@ function drawOverlay(){
   const months = PERIODS.find(p => p[0] === OV.period)[1];
   let start = 0;
   if (months){ const d = new Date(o.dates[n-1]); d.setMonth(d.getMonth() - months); const s = d.toISOString().slice(0,10); start = o.dates.findIndex(x => x >= s); }
-  const traces = D.products.map(t => {
-    const x = [], y = [];
+  const names = D.products.concat(Object.keys(o.series).filter(k => !D.products.includes(k)));
+  const traces = names.map(t => {
+    const x = [], y = [], nt = (o.notax || []).includes(t);
     if (OV.tax === 'net'){
       const s = o.series[t], dv = (o.div || {})[t] || {};
       let V = null, basis = 0, fx0 = null, fx = null, prev = null;
@@ -517,7 +519,7 @@ function drawOverlay(){
           basis += V * (1 - TAX.div) * dy * fx;      // 재투자한 배당(세후)은 취득가에 더함
           V *= 1 + r - TAX.div * dy; prev = s[i];
         }
-        const gross = V * fx * (1 - TAX.fee), net = gross - TAX.gain * Math.max(0, gross - basis);
+        const gross = V * fx * (1 - TAX.fee), net = nt ? gross : gross - TAX.gain * Math.max(0, gross - basis);
         x.push(o.dates[i]); y.push(((OV.cur === 'KRW' ? net / fx0 : net / fx) - 1) * 100);
       }
     } else {
@@ -525,7 +527,7 @@ function drawOverlay(){
       let base = null;
       for (let i = start; i < n; i++){ const v = raw[i]; if (v == null) continue; if (base == null) base = v; x.push(o.dates[i]); y.push((v / base - 1) * 100); }
     }
-    return {x, y, name:t, type:'scatter', mode:'lines', line:{width:2, color:colorOf(t)}, hovertemplate:'%{y:.1f}%'};
+    return {x, y, name:t, type:'scatter', mode:'lines', line:{width:2, color:colorOf(t), dash: nt ? 'dot' : 'solid'}, hovertemplate:'%{y:.1f}%'};
   });
   Plotly.react('ov', traces, baseLayout({yaxis:Object.assign(axStyle(), {ticksuffix:'%'})}), CFG);
 }

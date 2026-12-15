@@ -33,6 +33,9 @@ cards:
   - type: my_rules_card
     title: ⑦ 내 규칙 (하락 단계 · 2배 효율)
 
+  - type: gold_card
+    title: ⑧ 금 (KRX 금현물)
+
 # 예전 카드(쓰려면 위에 다시 넣으면 됨): recession_watch, macro_env, term_spread, credit_spread, cpi_regime,
 #   drawdown_stage, rolling_corr, leverage_efficiency, zscore_composite
 
@@ -44,6 +47,7 @@ ratios:
   - [QQQ, TLT]    # 위험 선호 (기술주 vs 장기채)
   - [SCHD, QQQ]   # 가치 vs 성장
   - [HYG, IEF]    # 신용 위험 선호 (하이일드 vs 국채)
+  - [GOLD, SPY]   # 금 vs 주식
 
 # 비율과 다른 계열을 겹쳐 보고 이동 상관계수를 아래에 그린다 (판정 없음)
 overlays:
@@ -53,4 +57,4 @@ overlays:
     corr_window: 120
 
 # 상관관계 화면에서 고를 수 있는 계열
-corr_series: [SPY, QQQ, TLT, SCHD, QLD, SSO, DGS10, DGS2, BAMLH0A0HYM2, VIX, DXY, OIL, USDKRW]
+corr_series: [SPY, QQQ, TLT, SCHD, QLD, SSO, GOLD, DGS10, DGS2, BAMLH0A0HYM2, VIX, DXY, OIL, USDKRW]

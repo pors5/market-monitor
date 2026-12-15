@@ -308,6 +308,23 @@ def load_fg_parts(max_age_h: float) -> list[dict]:
         return json.loads(p.read_text(encoding="utf-8")) if p.exists() else []
 
 
+KRX_GOLD_URL = "https://api.stock.naver.com/marketindex/metals/M04020000/prices"
+
+
+def fetch_krx_gold(pages: int = 60) -> pd.DataFrame:
+    """KRX 금현물(99.99% 1kg, 원/g) 일별 종가. 네이버 증권(공식 API 아님, 한 번에 60일씩).
+    캐시가 있으면 최근 몇 쪽만 받아 합친다(_cached 가 이전 이력과 합침). 시장 개장 2014-03-24부터 있음."""
+    rows = []
+    for page in range(1, pages + 1):
+        j = json.loads(_get(f"{KRX_GOLD_URL}?page={page}&pageSize=60", tries=2))
+        if not j:
+            break
+        rows += [(r["localTradedAt"][:10], float(str(r["closePrice"]).replace(",", ""))) for r in j]
+    df = pd.DataFrame(rows, columns=["Date", "KRX_GOLD"]).drop_duplicates("Date").set_index("Date").sort_index()
+    df.index = pd.to_datetime(df.index)
+    return df
+
+
 def monthly(s: pd.Series) -> pd.Series:
     """월간 지표를 달력 기준으로 맞춘다. 빠진 달(예: 2025-10 셧다운)은 앞뒤 값으로 메워
     shift(12)가 정확히 12개월 전을 가리키게 한다."""
@@ -378,6 +395,9 @@ def load_all(cfg: dict, max_age_h: float = 3) -> Ctx:
         s = pd.concat(parts)
         fred["FEAR_GREED"] = s[~s.index.duplicated(keep="last")].sort_index()  # 겹치면 oanor 값이 우선
     fg_parts = load_fg_parts(max_age_h)
+    kg = _cached("krx_gold", lambda: fetch_krx_gold(3 if (CACHE / "krx_gold.csv").exists() else 60), max_age_h)
+    if not kg.empty:
+        fred["KRX_GOLD"] = kg.iloc[:, 0].dropna()
     ohlc = {}
     for t in cfg["products"]:
         df = _cached(f"ohlc_{t}", lambda t=t: fetch_ohlc(t, start), max_age_h)
